@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { gunzipSync } from 'node:zlib';
+import { analyze } from '../js/core/analyzer.js';
+import { sortCorners } from '../js/core/camera.js';
+import { describeCorner, nudge } from '../js/core/nudge.js';
+import { focalLength35 } from '../js/exif.js';
+
+const file = (name) => readFileSync(new URL(name, import.meta.url));
+
+// A simulated photo (raw pixels) and what the iPhone app read from it.
+const app = JSON.parse(file('photo.json'));
+const image = { width: app.width, height: app.height, data: new Uint8ClampedArray(gunzipSync(file('photo.rgba.gz'))) };
+
+test('a photo is read exactly as the iPhone app reads it', () => {
+  const result = analyze(image, app.corners, app.focal);
+  assert.equal(result.orientation, app.orientation);
+  for (const [id, goal] of Object.entries(app.goals)) {
+    assert.deepEqual([result.goals[id].halves, result.goals[id].note], [goal.halves, goal.note ?? null], id);
+    assert.ok(Math.abs(result.goals[id].confidence - goal.confidence) < 1e-6, id);
+  }
+  for (const [q, toggle] of Object.entries(app.toggles)) {
+    assert.deepEqual([result.toggles[q].color, result.toggles[q].note], [toggle.color, toggle.note ?? null], q);
+  }
+});
+
+test('the corners can be marked in any order', () => {
+  const [a, b, c, d] = app.corners;
+  assert.deepEqual(analyze(image, [c, a, d, b], app.focal).goals, analyze(image, app.corners, app.focal).goals);
+  assert.deepEqual(sortCorners([c, a, d, b]), sortCorners([a, b, c, d]));
+});
+
+test("corners that can't be a field are refused", () => {
+  assert.equal(analyze(image, Array(4).fill({ x: 300, y: 200 })), null);
+  assert.equal(analyze(image, [100, 200, 300, 400].map((x) => ({ x, y: 300 }))), null);
+});
+
+test('focal length from Exif', () => {
+  const exif = (little) => {
+    const buffer = new ArrayBuffer(80), view = new DataView(buffer), start = 16;
+    view.setUint32(3, 0x45584946);   // something similar earlier in the file
+    view.setUint32(10, 0x45786966);  // "Exif"
+    view.setUint16(start, little ? 0x4949 : 0x4d4d);
+    view.setUint16(start + 2, 42, little);
+    view.setUint32(start + 4, 8, little);
+    const entry = (at, tag, type, value) => {
+      view.setUint16(start + at, 1, little); view.setUint16(start + at + 2, tag, little); view.setUint16(start + at + 4, type, little);
+      view.setUint32(start + at + 6, 1, little);
+      if (type === 3) view.setUint16(start + at + 10, value, little); else view.setUint32(start + at + 10, value, little);
+    };
+    entry(8, 0x8769, 4, 30);
+    entry(30, 0xa405, 3, 26);
+    return buffer;
+  };
+  assert.equal(focalLength35(exif(true)), 26);
+  assert.equal(focalLength35(exif(false)), 26);
+  assert.equal(focalLength35(exif(true).slice(0, 50)), null);
+  assert.equal(focalLength35(new ArrayBuffer(0)), null);
+  assert.equal(focalLength35(new Uint8Array(500).fill(0x45).buffer), null);
+});
+
+test('corner handles move in steps and are described plainly', () => {
+  assert.deepEqual(nudge({ x: 0.5, y: 0.5 }, 'up', 0.25), { x: 0.5, y: 0.25 });
+  assert.deepEqual(nudge({ x: 1.1, y: 0.5 }, 'right', 0.05), { x: 1.12, y: 0.5 });
+  assert.equal(describeCorner({ x: 0.245, y: 0.34 }), '24.5 percent from the left, 34 percent from the top');
+  assert.equal(describeCorner({ x: -0.02, y: 1.055 }), '2 percent past the left edge, 5.5 percent past the bottom edge');
+});

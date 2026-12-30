@@ -1,0 +1,210 @@
+{
+  "corners" : [
+    {
+      "x" : 10.66,
+      "y" : 431.33
+    },
+    {
+      "x" : 677.26,
+      "y" : 514.88
+    },
+    {
+      "x" : 245.65,
+      "y" : 164.09
+    },
+    {
+      "x" : 607.56,
+      "y" : 179.91
+    }
+  ],
+  "focal" : 26,
+  "goals" : {
+    "blue1Alliance" : {
+      "confidence" : 0.8392179945367373,
+      "crop" : {
+        "height" : 42.6094386733607,
+        "width" : 35.91160569921169,
+        "x" : 326.7995596000063,
+        "y" : 185.04325902966897
+      },
+      "halves" : [
+        "yellow"
+      ]
+    },
+    "blue1Neutral" : {
+      "confidence" : 0.6997499633577705,
+      "crop" : {
+        "height" : 82.56280697881095,
+        "width" : 37.25357259645568,
+        "x" : 455.59920262915045,
+        "y" : 151.42139891042046
+      },
+      "halves" : [
+        "hidden",
+        "yellow",
+        "hidden",
+        "yellow",
+        "blue",
+        "hidden",
+        "yellow"
+      ]
+    },
+    "blue2Alliance" : {
+      "confidence" : 0.8465360878168178,
+      "crop" : {
+        "height" : 63.415200181338264,
+        "width" : 46.18832961254,
+        "x" : 237.23633715726825,
+        "y" : 195.46044730143097
+      },
+      "halves" : [
+        "hidden",
+        "yellow",
+        "hidden",
+        "yellow",
+        "yellow"
+      ]
+    },
+    "blue2Neutral" : {
+      "confidence" : 0.5519068212833443,
+      "crop" : {
+        "height" : 102.76688764626726,
+        "width" : 70.2167988194735,
+        "x" : 161.4970964135233,
+        "y" : 245.93080616778877
+      },
+      "halves" : [
+        "yellow",
+        "hidden",
+        "blue",
+        "hidden",
+        "yellow",
+        "hidden",
+        "yellow"
+      ],
+      "note" : "Colors were hard to read"
+    },
+    "center" : {
+      "confidence" : 0.8039997324419107,
+      "crop" : {
+        "height" : 123.07499391480303,
+        "width" : 48.68256726854804,
+        "x" : 354.0420569397303,
+        "y" : 184.94777394305277
+      },
+      "halves" : [
+        "yellow",
+        "hidden",
+        "red",
+        "hidden",
+        "hidden",
+        "yellow",
+        "hidden",
+        "yellow",
+        "yellow"
+      ]
+    },
+    "red1Alliance" : {
+      "confidence" : 0.6670808261432108,
+      "crop" : {
+        "height" : 49.21360304108043,
+        "width" : 51.831845340766506,
+        "x" : 414.7382468196466,
+        "y" : 382.6447233144575
+      },
+      "halves" : [
+        "blue",
+        "hidden",
+        "yellow"
+      ]
+    },
+    "red1Neutral" : {
+      "confidence" : 0.7509702997302258,
+      "crop" : {
+        "height" : 67.18585753921445,
+        "width" : 61.49966067967256,
+        "x" : 220.1713833072891,
+        "y" : 350.27764535664187
+      },
+      "halves" : [
+        "hidden",
+        "blue",
+        "yellow"
+      ]
+    },
+    "red2Alliance" : {
+      "confidence" : 0.8030883247958059,
+      "crop" : {
+        "height" : 54.33925901811165,
+        "width" : 52.68901220091789,
+        "x" : 515.663595822471,
+        "y" : 322.9244929107351
+      },
+      "halves" : [
+
+      ]
+    },
+    "red2Neutral" : {
+      "confidence" : 0.673742713162344,
+      "crop" : {
+        "height" : 71.81412840417431,
+        "width" : 46.28466267717636,
+        "x" : 519.3202634593017,
+        "y" : 204.58002554758173
+      },
+      "halves" : [
+        "blue",
+        "hidden",
+        "blue",
+        "hidden",
+        "red"
+      ]
+    }
+  },
+  "height" : 600,
+  "orientation" : 1,
+  "toggles" : {
+    "blue1" : {
+      "color" : "red",
+      "confidence" : 1,
+      "crop" : {
+        "height" : 27.881789545244942,
+        "width" : 86.74437162513863,
+        "x" : 374.1697495846652,
+        "y" : 155.3423427044684
+      }
+    },
+    "blue2" : {
+      "color" : "yellow",
+      "confidence" : 1,
+      "crop" : {
+        "height" : 84.7182141143148,
+        "width" : 59.83240291355824,
+        "x" : 131.5112536710779,
+        "y" : 215.3898463982201
+      }
+    },
+    "red1" : {
+      "color" : "red",
+      "confidence" : 0.5,
+      "crop" : {
+        "height" : 50.53184462267478,
+        "width" : 161.69049532183664,
+        "x" : 233.27992044451554,
+        "y" : 435.13587925766336
+      },
+      "note" : "Seen from outside the wall"
+    },
+    "red2" : {
+      "color" : "red",
+      "confidence" : 1,
+      "crop" : {
+        "height" : 99.92601874666536,
+        "width" : 21.339930099039293,
+        "x" : 618.2012411238235,
+        "y" : 240.96243677764494
+      }
+    }
+  },
+  "width" : 800
+}
