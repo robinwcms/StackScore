@@ -76,6 +76,7 @@ export function Live() {
         <video ref=${video} playsinline muted autoplay aria-label="What the camera sees"></video>
         ${on && marks && html`<${Marks} marks=${marks} match=${match} />`}
         <div class="stage-top">
+          <h1 class="hidden-text" tabindex="-1">Live score</h1>
           <${ScoreBoard} state=${stateOf(match)} />
           <div class="stage-line">
             <button type="button" class="round" aria-label="Back to the start" onClick=${() => model.go('start')}><${Icon} name="back" /></button>

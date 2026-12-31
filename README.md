@@ -49,10 +49,10 @@ There is nothing to build and nothing to install. It's plain JavaScript, and [Pr
 | Test | Goals | Toggles |
 |---|---|---|
 | 6 simulated walks along the field wall, with robots driving and pins and toggles changing halfway | Upright: 52 of 54 right, 2 wrong. Sideways: 42 right, 4 wrong, 8 not seen | 48 of 48 right |
-| 10 frames from public match videos, turning a simulated phone across each one for 20 seconds | Upright: 77 of 87 right, 4 wrong, 6 not seen. Sideways: 74 right, 4 wrong, 9 not seen | 57 of 60 right, 3 not seen |
-| 12 frames from public match videos, shown on a simulated computer screen for 3 seconds | Sideways: 84 of 101 right, 2 wrong, 15 not seen. Upright: 81 right, 5 wrong, 15 not seen | not compared |
+| 12 frames from public match videos, turning a simulated phone across each one for 20 seconds | Upright: 91 of 101 right, 4 wrong, 6 not seen. Sideways: 88 right, 4 wrong, 9 not seen | 57 of 60 right, 3 not seen, in the 10 frames where they could be compared |
+| The same 12 frames, shown on a simulated computer screen for 3 seconds | Sideways: 84 of 101 right, 2 wrong, 15 not seen. Upright: 81 right, 5 wrong, 15 not seen | not compared |
 
-"Not seen" is the safe kind of miss: the app says so and asks for another look. Held upright, the phone knew where it was in 83% of the looks on the walks and in 98% on the video frames.
+"Not seen" is the safe kind of miss: the app says so and asks for another look. Held upright, the phone knew where it was in 83% of the looks on the walks and in 97% on the video frames.
 
 The simulated walks are computer drawings with estimated sizes, and real gyms are harder. The right answers for the video frames were read by eye from small pictures, so a few could be off. Compare each goal with the field before trusting a close score.
 
