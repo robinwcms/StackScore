@@ -4,6 +4,7 @@ import { startReader } from './photos.js';
 import { BigButton, Dialog, html } from './views/common.js';
 import { Corners } from './views/corners.js';
 import { Home } from './views/home.js';
+import { Live } from './views/live.js';
 import { Score } from './views/score.js';
 
 function App() {
@@ -21,6 +22,7 @@ function App() {
   return html`
     <div ref=${page} class="page" inert=${!!working}>
       ${screen === 'home' && html`<${Home} />`}
+      ${screen === 'live' && html`<${Live} />`}
       ${screen === 'corners' && html`<${Corners} key=${model.pending} />`}
       ${screen === 'score' && html`<${Score} />`}
     </div>

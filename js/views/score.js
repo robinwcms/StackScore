@@ -30,21 +30,32 @@ export function Score() {
           })}
         </nav>
       </div>
-      ${model.cantSave && html`<p class="card notice"><${Icon} name="warning" /><span>This browser isn't saving the match. Keep this page open until you're done.</span></p>`}
+      <${SaveWarning} />
       ${tab === 'overview' ? html`<${Overview} open=${open} />` : html`<${Zone} key=${tab} zone=${tab} />`}
       ${confirms && html`<${Confirm} title="Start a new match?" text="This score and its photos will be deleted." action="New match"
         onConfirm=${() => model.newMatch()} onClose=${() => setConfirms(false)} />`}
     </main>`;
 }
 
+export const SaveWarning = () => model.cantSave && html`
+  <p class="card notice"><${Icon} name="warning" /><span>This browser isn't saving the match. Keep this page open until you're done.</span></p>`;
+
 /** The running score. The eye hides it, so people check the counts instead of the result. */
 function ScoreHeader() {
-  const { card, hidesScore } = model, red = score(card.state, 'red').total, blue = score(card.state, 'blue').total;
+  const { card, hidesScore } = model;
   return html`
-    <div class=${cx('score', hidesScore && 'hides')}>
-      <b class="red" aria-hidden="true" data-score="red">${red}</b><b class="blue" aria-hidden="true" data-score="blue">${blue}</b>
-      <span class="hidden-text" role="status">${hidesScore ? 'Score hidden' : `Red ${red}, blue ${blue}`}</span>
+    <${ScoreBoard} state=${card.state} hides=${hidesScore}>
       <button type="button" aria-label=${hidesScore ? 'Show the score' : 'Hide the score'} onClick=${() => model.set({ hidesScore: !hidesScore })}><${Icon} name=${hidesScore ? 'eyeOff' : 'eye'} /></button>
+    <//>`;
+}
+
+export function ScoreBoard({ state, hides = false, children }) {
+  const red = score(state, 'red').total, blue = score(state, 'blue').total;
+  return html`
+    <div class=${cx('score', hides && 'hides')}>
+      <b class="red" aria-hidden="true" data-score="red">${red}</b><b class="blue" aria-hidden="true" data-score="blue">${blue}</b>
+      <span class="hidden-text" role="status">${hides ? 'Score hidden' : `Red ${red}, blue ${blue}`}</span>
+      ${children}
     </div>`;
 }
 
@@ -155,7 +166,8 @@ function Zone({ zone }) {
       </div>
       ${hasPhoto && html`<div class="column"><${Evidence} zone=${zone} edit=${setEditing} /></div>`}
     </div>
-    ${editing && html`<${StackEditor} goal=${editing} onClose=${() => setEditing(null)} />`}`;
+    ${editing && html`<${StackEditor} goal=${editing} start=${stackOf(state, editing)} crop=${cropFor(card.goals[editing])}
+      save=${(halves) => model.edit(setStack, halves, editing)} onClose=${() => setEditing(null)} />`}`;
 }
 
 /** What was hard to read. A toggle that only needs its seating checked asks in its own row instead. */
@@ -195,16 +207,19 @@ function Robots() {
     ${!card.robotsEntered && html`<${BigButton} onClick=${() => model.edit(setRobots, 0, 'red')}>No robots in the Midfield<//>`}`;
 }
 
+export const ToggleChoices = ({ color, choose, children }) => html`
+  <div class="toggle-choices" role="group" aria-label="Toggle">
+    <strong>Toggle${children}</strong>
+    ${['red', 'yellow', 'blue'].map((choice) => html`
+      <button type="button" class=${cx(choice === color && 'chosen')} aria-pressed=${String(choice === color)} aria-label=${`${halfName[choice]} toggle`} onClick=${() => choose(choice)}>
+        <${PieceMark} half=${choice} big filled=${choice === color} />${halfName[choice]}</button>`)}
+  </div>`;
+
 function ToggleRow({ quadrant }) {
   const { card } = model, color = toggleOf(card.state, quadrant), asks = needsSeatCheck(card, quadrant);
   return html`
     <section class=${cx('card toggle-row', asks && 'check')}>
-      <div class="toggle-choices" role="group" aria-label="Toggle">
-        <strong>Toggle</strong>
-        ${['red', 'yellow', 'blue'].map((choice) => html`
-          <button type="button" class=${cx(choice === color && 'chosen')} aria-pressed=${String(choice === color)} aria-label=${`${halfName[choice]} toggle`} onClick=${() => model.edit(setToggle, choice, quadrant)}>
-            <${PieceMark} half=${choice} big filled=${choice === color} />${halfName[choice]}</button>`)}
-      </div>
+      <${ToggleChoices} color=${color} choose=${(choice) => model.edit(setToggle, choice, quadrant)} />
       ${asks && html`
         <div class="stack-gap">
           <${CheckNote}>Fully seated and not touching a robot?<//>
@@ -215,12 +230,12 @@ function ToggleRow({ quadrant }) {
     </section>`;
 }
 
-/** Each goal's photo next to what was read from it. */
+/** Each goal's photo next to what was read from it. Live scoring keeps no photos, so then it's only the stacks. */
 function Evidence({ zone, edit }) {
   const { card } = model, toggle = isQuadrant(zone) && cropFor(card.toggles[zone]);
   return html`
     <section class="card evidence">
-      <h2>From the photo</h2>
+      <h2>${goalsIn(zone).some((id) => card.goals[id]?.crop) ? 'From the photo' : 'Stacks'}</h2>
       ${toggle && html`<div class="toggle-photo"><${Picture} ...${toggle} label="Photo of this toggle" /></div>`}
       <div class="goal-columns">
         ${goalsLeftToRight(zone).map((id) => {
@@ -236,10 +251,10 @@ function Evidence({ zone, edit }) {
     </section>`;
 }
 
-/** Fixes one goal's stack, with the photo alongside. */
-function StackEditor({ goal, onClose }) {
-  const [halves, setHalves] = useState(stackOf(model.card.state, goal));
-  const { zone, name } = GOALS[goal], problem = stackProblem(halves), crop = cropFor(model.card.goals[goal]);
+/** Fixes one goal's stack, with the photo alongside if there is one. */
+export function StackEditor({ goal, start, crop, save, onClose }) {
+  const [halves, setHalves] = useState(start);
+  const { zone, name } = GOALS[goal], problem = stackProblem(halves), source = crop ? 'photo' : 'field';
   const title = isQuadrant(zone) ? `${zoneName[zone]}, ${name.toLowerCase()}` : name;
   // A sensible starting value for a new level: every cup hides exactly one half.
   const next = halves.length % 2 === 1 && halves.at(-1) !== 'hidden' ? 'hidden' : 'yellow';
@@ -254,10 +269,10 @@ function StackEditor({ goal, onClose }) {
       <header class="bar">
         <button type="button" class="link" onClick=${onClose}>Cancel</button>
         <h2>${title}</h2>
-        <button type="button" class="link" onClick=${() => { model.edit(setStack, halves, goal); onClose(); }}><b>Done</b></button>
+        <button type="button" class="link" onClick=${() => { save(halves); onClose(); }}><b>Done</b></button>
       </header>
-      <p class="muted">Match each level to the photo. Use Hid (hidden) for a half inside the gray side of a cup.</p>
-      ${problem && html`<${CheckNote}>${problem} Check the photo again.<//>`}
+      <p class="muted">Match each level to the ${source}. Use Hid (hidden) for a half inside the gray side of a cup.</p>
+      ${problem && html`<${CheckNote}>${problem} Check the ${source} again.<//>`}
       <div class="editor">
         ${crop && html`<div class="editor-photo"><${Picture} ...${crop} label="Photo of this goal" /></div>`}
         <div class="stack-gap levels">

@@ -1,7 +1,7 @@
 // The app's own copy of the field: the last clear look at each goal and roller. The score always
 // comes from this copy, never straight from the camera, so nothing is counted twice and whatever
 // is out of view keeps its last value. Every function returns a new map and leaves the old one alone.
-import { GOAL_IDS, QUADRANTS } from './field.js';
+import { GOALS, GOAL_IDS, QUADRANTS } from './field.js';
 import { newState, sameCount } from './scoring.js';
 
 /** How many matching looks in a row it takes to believe something. Losing pins takes more, because a robot in the way looks the same. */
@@ -79,3 +79,15 @@ export const spotStatus = (spot, now, stale = 20_000) =>
 export const setSpot = (map, kind, id, value, now) => ({
   ...map, [kind]: { ...map[kind], [id]: { value, seenAt: now, next: null, check: null, handling: 'edited' } },
 });
+
+/** Forgets a spot, so the next clear looks fill it in again. */
+export const lookAgain = (map, kind, id) => ({ ...map, [kind]: { ...map[kind], [id]: blank } });
+
+/** For switching from practice to a match, where a black goal always holds a pin: looks again at the ones the camera called empty. */
+export const forMatch = (map) => GOAL_IDS.reduce((next, id) => {
+  const { value, handling } = map.goals[id], black = GOALS[id].kind === 'neutral' || GOALS[id].kind === 'center';
+  return black && value?.length === 0 && handling !== 'edited' ? lookAgain(next, 'goals', id) : next;
+}, map);
+
+/** How many of the 13 spots have a value. */
+export const seenCount = (map) => [...Object.values(map.goals), ...Object.values(map.rollers)].filter((spot) => spot.value !== null).length;

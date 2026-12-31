@@ -22,8 +22,9 @@ export function Home() {
       </header>
 
       <div class="stack-gap">
+        <${BigButton} icon="live" onClick=${() => model.go('live')}>${model.hasLive ? 'Continue live scoring' : 'Try live scoring'}<//>
         <${PhotoButtons} />
-        <${BigButton} icon="plus" onClick=${() => (model.hasMatch ? setConfirms(true) : model.startByHand())}>Score by hand<//>
+        <${BigButton} icon="plus" onClick=${() => (model.hasMatch || model.hasLive ? setConfirms(true) : model.startByHand())}>Score by hand<//>
         ${model.hasMatch && html`<button type="button" class="link" onClick=${() => model.go('score')}>Back to the last match</button>`}
       </div>
 

@@ -1,5 +1,6 @@
 // The app's state: the current match, its photos and which screen is open.
 import { applyPhoto, forgetPhoto, newCard } from './core/card.js';
+import { mapReading, seenCount } from './core/livemap.js';
 import { loadPhoto, pixelsAreHidden, readPhoto } from './photos.js';
 import { getPhoto, loadMatch, removePhotos, saveCorners, saveMatch, savePhoto } from './storage.js';
 
@@ -14,8 +15,12 @@ class Model {
   lastRead = null;
   /** Stays true until someone says the field is the right way round. */
   unsureOfSides = false;
+  /** The app's own copy of the field during live scoring. Null when there is no unfinished live match. */
+  liveMap = null;
+  /** In practice and skills runs, black goals can be empty. */
+  practice = false;
 
-  screen = 'home';     // 'home' | 'corners' | 'score'
+  screen = 'home';     // 'home' | 'live' | 'corners' | 'score'
   tab = 'overview';    // or a zone
   hidesScore = false;
   photos = {};         // photo number -> opened photo
@@ -29,9 +34,22 @@ class Model {
   /** Every change goes through here, so it is always saved and always shown. */
   set(changes) {
     Object.assign(this, changes);
-    const { card, matchId, nextAutonomous, lastRead, unsureOfSides } = this;
-    this.cantSave = !saveMatch({ card, matchId, nextAutonomous, lastRead, unsureOfSides, wasScoring: this.screen === 'score' });
+    this.save();
     this.listener();
+  }
+
+  save() {
+    clearTimeout(this.savingSoon);
+    this.savingSoon = null;
+    const { card, matchId, nextAutonomous, lastRead, unsureOfSides, liveMap, practice, screen } = this;
+    this.cantSave = !saveMatch({ card, matchId, nextAutonomous, lastRead, unsureOfSides, liveMap, practice, wasScoring: screen === 'score', wasLive: screen === 'live' });
+  }
+
+  /** The live camera changes the map several times a second. That is shown at once, but saved once a second at most. */
+  showLook(liveMap) {
+    this.liveMap = liveMap;
+    this.listener();
+    this.savingSoon ??= setTimeout(() => this.save(), 1000);
   }
 
   // Screens
@@ -39,9 +57,10 @@ class Model {
   start() {
     const saved = loadMatch();
     if (saved) {
-      const { card, matchId, nextAutonomous, lastRead, unsureOfSides } = saved;
-      Object.assign(this, { card, matchId, nextAutonomous, lastRead, unsureOfSides });
-      if (saved.wasScoring && this.hasMatch && !location.hash) history.pushState(null, '', '#score');
+      const { card, matchId, nextAutonomous, lastRead, unsureOfSides, liveMap, practice } = saved;
+      Object.assign(this, { card, matchId, nextAutonomous, lastRead, unsureOfSides, liveMap, practice });
+      const open = saved.wasScoring && this.hasMatch ? '#score' : saved.wasLive && this.hasLive ? '#live' : null;
+      if (open && !location.hash) history.pushState(null, '', open);
       this.restorePhotos();
     }
     addEventListener('popstate', () => this.followAddress());
@@ -50,7 +69,7 @@ class Model {
 
   followAddress() {
     const name = location.hash.slice(1);
-    if (name === 'score') this.set({ screen: 'score' });
+    if (name === 'score' || name === 'live') this.set({ screen: name });
     else if (name === 'corners' && this.pending) this.set({ screen: 'corners' });
     else {
       if (name) history.replaceState(null, '', location.pathname + location.search);
@@ -67,12 +86,13 @@ class Model {
   // Matches
 
   get hasMatch() { return JSON.stringify(this.card) !== JSON.stringify(newCard()); }
+  get hasLive() { return !!this.liveMap && seenCount(this.liveMap) > 0; }
 
   beginMatch() {
     removePhotos();
     const card = newCard();
     card.state.autonomous = this.nextAutonomous;
-    this.set({ card, matchId: newId(), nextAutonomous: 'notSet', lastRead: null, unsureOfSides: false, photos: {}, tab: 'overview' });
+    this.set({ card, matchId: newId(), nextAutonomous: 'notSet', lastRead: null, unsureOfSides: false, photos: {}, tab: 'overview', liveMap: null, practice: false });
   }
 
   startByHand() {
@@ -85,6 +105,13 @@ class Model {
     this.pending = null;
     this.beginMatch();
     this.go('home');
+  }
+
+  /** Hands the live map to a new score sheet, where everything can be checked and corrected. */
+  finishLive(map) {
+    this.beginMatch();
+    this.set({ card: applyPhoto(this.card, mapReading(map), 0), liveMap: null });
+    this.go('score', { replace: true });
   }
 
   /** Applies one of the functions in card.js, for example edit(addPin, 'red', 'center'). */

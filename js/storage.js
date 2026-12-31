@@ -1,6 +1,8 @@
 // Keeps the current match in this browser. Nothing is sent anywhere.
 //
 // Every GitHub Pages site of one account shares the same storage, so all names start with "stackscore".
+import { GOAL_IDS, QUADRANTS } from './core/field.js';
+
 const MATCH = 'stackscore.match', CORNERS = 'stackscore.corners', VERSION = 1;
 
 /** The score sheet is small, so it goes in localStorage, which is written at once. False if that fails. */
@@ -20,7 +22,10 @@ export function loadMatch() {
     const { card } = saved ?? {};
     const complete = saved?.version === VERSION && card?.state?.stacks && card.state.toggles && card.state.robots &&
       card.state.winPoint && card.goals && card.toggles && card.readings;
-    return complete ? saved : null;
+    if (!complete) return null;
+    // Matches saved by older versions have no live map.
+    const map = saved.liveMap, usable = map && GOAL_IDS.every((id) => map.goals?.[id]) && QUADRANTS.every((q) => map.rollers?.[q]);
+    return { ...saved, liveMap: usable ? map : null, practice: !!saved.practice };
   } catch {
     return null;
   }

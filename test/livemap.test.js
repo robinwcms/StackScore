@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { applyPhoto, goalsToCheck, newCard } from '../js/core/card.js';
-import { addLook, mapReading, mapState, newMap, setSpot, spotStatus } from '../js/core/livemap.js';
+import { addLook, forMatch, lookAgain, mapReading, mapState, newMap, seenCount, setSpot, spotStatus } from '../js/core/livemap.js';
 import { score } from '../js/core/scoring.js';
 
 const clear = (halves, more = {}) => ({ halves, confidence: 0.8, note: null, room: 12, ...more });
@@ -68,6 +68,23 @@ test('a black goal can only be empty in practice', () => {
   let map = newMap();
   for (let i = 0; i < 4; i++) map = addLook(map, { goals: empty, toggles: {} }, i * 300, true);
   assert.deepEqual(map.goals.center.value, []);
+});
+
+test('looking again forgets what was there, even a correction by hand', () => {
+  const fixed = setSpot(show(newMap(), { red1Alliance: clear(TALL) }), 'goals', 'red1Alliance', ['red'], 0), again = lookAgain(fixed, 'goals', 'red1Alliance');
+  assert.equal(seenCount(fixed), 1);
+  assert.equal(seenCount(again), 0);
+  assert.deepEqual(show(again, { red1Alliance: clear([]) }).goals.red1Alliance.value, []);
+});
+
+test('switching from practice to a match looks again at black goals the camera called empty', () => {
+  const empty = clear([], { note: 'No pins found, but this goal starts with one', confidence: 0.4 });
+  let map = newMap();
+  for (let i = 0; i < 4; i++) map = addLook(map, { goals: { center: empty, red1Neutral: empty, blue1Neutral: clear(TALL), red1Alliance: clear([]) }, toggles: {} }, 0, true);
+  const match = forMatch(setSpot(map, 'goals', 'red1Neutral', [], 0));
+  assert.equal(match.goals.center.value, null);
+  assert.deepEqual(match.goals.red1Neutral.value, [], 'entered by hand, so it stays');
+  assert.deepEqual([match.goals.blue1Neutral.value, match.goals.red1Alliance.value], [TALL, []]);
 });
 
 test('finishing gives the score sheet the same score, and it asks about what was never seen', () => {

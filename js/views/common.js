@@ -12,6 +12,7 @@ export const halfLetter = { red: 'R', blue: 'B', yellow: 'Y', hidden: '' };
 const ICONS = {
   camera: 'M4 8h3l2-3h6l2 3h3v11H4z M12 10a3.5 3.5 0 1 0 0 7a3.5 3.5 0 0 0 0-7',
   picture: 'M4 5h16v14H4z M4 16l5-5l4 4l2-2l5 4 M15.5 8.5v.01',
+  live: 'M4 8V4h4 M16 4h4v4 M20 16v4h-4 M8 20H4v-4 M12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6',
   eye: 'M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12 M12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6',
   eyeOff: 'M4 4l16 16 M9.5 5.8A10 10 0 0 1 12 5.5c6.4 0 10 6.5 10 6.5a18 18 0 0 1-3 3.7 M6 7.5A17 17 0 0 0 2 12s3.6 6.5 10 6.5a10 10 0 0 0 4-.8',
   check: 'M5 13l4.5 4.5L19 7',
