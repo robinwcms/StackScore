@@ -3,7 +3,12 @@ import { model } from '../model.js';
 import { BigButton, Confirm, Icon, PhotoButtons, cx, html } from './common.js';
 import { StackGlyph } from './field.js';
 
-const TIPS = [
+const LIVE_TIPS = [
+  'Keep at least three goals in the picture. There are no corners to mark.',
+  'Walk around the field until every goal has been seen to the top of its stack.',
+  'Look again at anything that changes. A new look replaces the old one.',
+];
+const PHOTO_TIPS = [
   'Get all four corners of the field wall in the picture.',
   "Hold the phone high, at a corner if you can, so robots don't hide stacks.",
   'Take it before anyone moves a robot or a pin.',
@@ -17,7 +22,7 @@ export function Home() {
         <${StackGlyph} halves=${['hidden', 'yellow', 'red', 'hidden', 'blue']} kind="neutral" unit=${17} decorative />
         <div>
           <h1 tabindex="-1">StackScore</h1>
-          <p class="muted">Score an Override match from a photo.</p>
+          <p class="muted">Score an Override match live, or from a photo.</p>
         </div>
       </header>
 
@@ -29,20 +34,28 @@ export function Home() {
       </div>
 
       <section class="card">
-        <h2>For a good read</h2>
-        <ul class="tips">${TIPS.map((tip) => html`<li><${Icon} name="check" /><span>${tip}</span></li>`)}</ul>
+        <h2>For live scoring</h2>
+        <${Tips} tips=${LIVE_TIPS} />
+        <p class="muted small">It can't see past a robot, so walk to the other side or fix that goal by hand. Check the goals before you trust a close score.</p>
+      </section>
+
+      <section class="card">
+        <h2>For a good photo</h2>
+        <${Tips} tips=${PHOTO_TIPS} />
       </section>
 
       <${AutonomousPicker} />
 
       <footer class="muted small">
-        <p>Photos stay on this device. Nothing is uploaded.</p>
+        <p>Photos and camera pictures stay on this device. Nothing is uploaded.</p>
         <p>Unofficial, and not made or endorsed by VEX Robotics or the RECF. Uses the scoring rules in Game Manual v2.2. The Head Referee's score is the one that counts.</p>
       </footer>
       ${confirms && html`<${Confirm} title="Start a new match?" text="The last match will be deleted." action="New match"
         onConfirm=${() => model.startByHand()} onClose=${() => setConfirms(false)} />`}
     </main>`;
 }
+
+const Tips = ({ tips }) => html`<ul class="tips">${tips.map((tip) => html`<li><${Icon} name="check" /><span>${tip}</span></li>`)}</ul>`;
 
 const CHOICES = [
   ['red', 'Red won', '+12 red'], ['blue', 'Blue won', '+12 blue'], ['tie', 'Tied', '+6 each'], ['noBonus', 'No bonus', 'Both broke a rule'],
@@ -52,7 +65,7 @@ const CHOICES = [
 const AutonomousPicker = () => html`
   <section class="card">
     <h2>Autonomous bonus</h2>
-    <p class="muted">Decided at 15 seconds, so a photo of the finished match can't show it.</p>
+    <p class="muted">Decided at 15 seconds, so the camera can't see it later.</p>
     <div class="choices">
       ${CHOICES.map(([value, title, detail]) => {
         const chosen = model.nextAutonomous === value;
