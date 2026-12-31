@@ -1,7 +1,7 @@
 // Drawings of the field and its stacks.
 import { GOALS, GOAL_IDS, QUADRANTS, SIZE, ZONES, goalsIn, goalsLeftToRight, isQuadrant, outward, zoneName } from '../core/field.js';
 import { countZone, stackOf, toggleOf, yellowOwner } from '../core/scoring.js';
-import { zoneNeedsLook } from '../core/card.js';
+import { stateOf, zoneNeedsLook } from '../core/match.js';
 import { Icon, cx, halfLetter, halfName, html, markShape } from './common.js';
 
 /** How many pin halves tall each goal is drawn, close to the real proportions. */
@@ -14,7 +14,7 @@ const taper = (x, y, w, h, wideAtBottom) => {
 };
 
 /** The pins and cups of a stack. `bottom` is where the lowest one stands. */
-const pins = (halves, center, bottom, unit, width, gap, letters) => halves.map((half, i) => {
+export const pins = (halves, center, bottom, unit, width, gap, letters) => halves.map((half, i) => {
   const y = bottom - (i + 1) * (unit + gap);
   return html`
     <path class=${cx('pin', half)} d=${taper(center - width / 2, y, width, unit, i % 2 === 0)} />
@@ -63,17 +63,17 @@ const FIELD_LINES = [
 const SEAMS = [1, 2, 3, 4, 5].map((i) => { const o = MARGIN + (FLOOR / 6) * i; return `M${o} ${MARGIN}V${MAP - MARGIN}M${MARGIN} ${o}H${MAP - MARGIN}`; }).join('');
 
 /**
- * status: only for live scoring. Gives 'unseen', 'old', 'check' or 'fresh' for a goal or toggle, and each one
- * is drawn that way. Without it, a dot marks the parts of the score sheet that need a check.
+ * status: only while the camera is on. Gives 'unseen', 'old', 'check' or 'fresh' for a goal or toggle, and each one
+ * is drawn that way, larger and without the numbers. Otherwise a dot marks the parts of the field that need a check.
  */
-export function FieldMap({ card, open, status = null }) {
-  const { state } = card;
+export function FieldMap({ match, open, status = null }) {
+  const state = stateOf(match);
   return html`
     <svg class="map" viewBox=${`0 0 ${MAP} ${MAP}`} role="group" aria-label="The field from above">
       <rect class="tile" x=${MARGIN} y=${MARGIN} width=${FLOOR} height=${FLOOR} />
       <path class="seams" d=${SEAMS} />
       ${ZONES.map((zone) => html`
-        <polygon key=${zone} class=${cx('zone', yellowOwner(state, zone))} points=${zoneShape(zone)} role="button" tabindex="0" aria-label=${describeZone(card, zone, status)}
+        <polygon key=${zone} class=${cx('zone', yellowOwner(state, zone))} points=${zoneShape(zone)} role="button" tabindex="0" aria-label=${describeZone(match, zone, status)}
           data-zone=${zone} onClick=${() => open(zone)}
           onKeyDown=${(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(zone); } }} />`)}
       <g class="drawing" aria-hidden="true">
@@ -82,7 +82,7 @@ export function FieldMap({ card, open, status = null }) {
         <path class="station red" d=${`M${MARGIN - 1.5} ${MARGIN - 3}V${MAP - MARGIN + 3}`} />
         <path class="station blue" d=${`M${MAP - MARGIN + 1.5} ${MARGIN - 3}V${MAP - MARGIN + 3}`} />
         ${QUADRANTS.map((q) => toggleShape(state, q, status?.(q)))}
-        ${QUADRANTS.map((q) => zoneLabel(card, q, !status && zoneNeedsLook(card, q)))}
+        ${!status && QUADRANTS.map((q) => zoneLabel(state, q, zoneNeedsLook(match, q)))}
         ${['red', 'blue'].map((side) => Array.from({ length: state.robots[side] }, (_, i) => {
           const [x, y] = at(side === 'red' ? -300 : 300, i ? -110 : 110), size = 170 * PER_MM;
           return html`<rect class=${cx('robot', side)} x=${x - size / 2} y=${y - size / 2} width=${size} height=${size} rx=${size * 0.22} />`;
@@ -93,7 +93,7 @@ export function FieldMap({ card, open, status = null }) {
 }
 
 function toggleShape(state, quadrant, look) {
-  const out = outward[quadrant], long = SIZE.toggleHalfLength * 2 * PER_MM, thick = 11;
+  const out = outward[quadrant], long = SIZE.toggleHalfLength * 2 * PER_MM, thick = look ? 15 : 11;
   const [x, y] = at(out.x * W + out.x * 9 / PER_MM, out.y * W + out.y * 9 / PER_MM), w = out.x ? thick : long, h = out.x ? long : thick;
   return html`
     <g class=${look}>
@@ -103,21 +103,21 @@ function toggleShape(state, quadrant, look) {
 }
 
 function mapGoal(state, id, look) {
-  const goal = GOALS[id], [x, y] = at(goal.x, goal.y), halves = stackOf(state, id), room = 390 * PER_MM;
+  const goal = GOALS[id], [x, y] = at(goal.x, goal.y), halves = stackOf(state, id), size = look ? 1.45 : 1, room = 390 * PER_MM * size;
   return html`
     <g class=${look}>
-      <circle class=${cx('goal', goal.kind)} cx=${x} cy=${y} r="10.5" />
-      ${pins(halves, x, y, Math.min(6, room / Math.max(halves.length, 1)), 14, 0.5, false)}
-      ${mark(look, x, y, [11, -8])}
+      <circle class=${cx('goal', goal.kind)} cx=${x} cy=${y} r=${10.5 * size} />
+      ${pins(halves, x, y, Math.min(6 * size, room / Math.max(halves.length, 1)), 14 * size, 0.5, false)}
+      ${mark(look, x, y, [11 * size, -8 * size])}
     </g>`;
 }
 
 /** A question mark on what the live camera hasn't seen yet, and a dot on what needs a check. */
 const mark = (look, x, y, [dx, dy]) =>
-  look === 'unseen' ? html`<text class="map-question" x=${x} y=${y + 4}>?</text>` : look === 'check' && html`<circle class="dot" cx=${x + dx} cy=${y + dy} r="4" />`;
+  look === 'unseen' ? html`<text class="map-question" x=${x} y=${y + 6.5}>?</text>` : look === 'check' && html`<circle class="dot" cx=${x + dx} cy=${y + dy} r="7" />`;
 
-function zoneLabel(card, zone, marked) {
-  const out = outward[zone], [x, y] = at(out.x * 1270, out.y * 1270), count = countZone(card.state, zone);
+function zoneLabel(state, zone, marked) {
+  const out = outward[zone], [x, y] = at(out.x * 1270, out.y * 1270), count = countZone(state, zone);
   return html`
     <g transform=${`translate(${x} ${y})`}>
       ${marked && html`<circle class="dot" cx="-33" cy="-8" r="4" />`}
@@ -127,11 +127,11 @@ function zoneLabel(card, zone, marked) {
     </g>`;
 }
 
-function describeZone(card, zone, status) {
-  const { state } = card, count = countZone(state, zone), quadrant = isQuadrant(zone);
+function describeZone(match, zone, status) {
+  const state = stateOf(match), count = countZone(state, zone), quadrant = isQuadrant(zone);
   const looks = status ? [...goalsIn(zone), ...(quadrant ? [zone] : [])].map(status) : [], unseen = looks.filter((look) => look === 'unseen').length;
   const rest = quadrant ? `${toggleOf(state, zone)} toggle` : `${state.robots.red} red robots, ${state.robots.blue} blue robots`;
-  const asks = status ? looks.includes('check') : zoneNeedsLook(card, zone);
+  const asks = status ? looks.includes('check') : zoneNeedsLook(match, zone);
   return `${zoneName[zone]}: ${count.red} red, ${count.blue} blue, ${count.yellow} yellow, ${rest}${unseen ? `, ${unseen} not seen yet` : ''}${asks ? ', needs a check' : ''}`;
 }
 

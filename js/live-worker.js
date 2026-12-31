@@ -1,24 +1,26 @@
-// Reads the live camera away from the page, one look at a time, and keeps the field map.
-import { newTrack, takeLook } from './core/livelook.js';
-import { addLook, newMap } from './core/livemap.js';
+// Reads the live camera away from the page, one look at a time, and keeps the match up to date.
+import { newLook, takeLook } from './core/livelook.js';
+import { addLook, newMatch } from './core/match.js';
 
-let state = newTrack(), map = newMap(), practice = false, changes = 0, canvas = null;
+let state = newLook(), match = newMatch(), practice = false, changes = 0, canvas = null;
 
 self.onmessage = ({ data }) => {
   // At the start, and after every change by hand.
-  if (data.map) { ({ map, practice, changes } = data); return; }
-  const { frame, up, lenses, at } = data, { width, height } = frame;
+  if (data.match) { ({ match, practice, changes } = data); return; }
+  const { frame, at } = data, { width, height } = frame;
   if (canvas?.width !== width || canvas.height !== height) canvas = new OffscreenCanvas(width, height);
   const context = canvas.getContext('2d', { willReadFrequently: true });
   context.drawImage(frame, 0, 0);
   frame.close();
+  let marks = null;
   try {
-    const look = takeLook(state, context.getImageData(0, 0, width, height), { up, lenses });
-    state = look.state;
-    if (look.reading) map = addLook(map, look.reading, at, practice);
-    self.postMessage({ map, found: !!look.reading, changes });
+    const look = takeLook(state, context.getImageData(0, 0, width, height));
+    ({ state, marks } = look);
+    if (look.reading) match = addLook(match, look.reading, at, practice);
   } catch (error) {
-    state = newTrack();
-    self.postMessage({ map, found: false, changes, failed: String(error) });
+    // One bad picture shouldn't end the match. Start looking for the field again.
+    console.error(error);
+    state = newLook();
   }
+  self.postMessage({ match, marks, changes });
 };

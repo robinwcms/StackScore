@@ -1,17 +1,15 @@
 import { render, useEffect, useReducer, useRef } from './vendor/preact-htm.js';
 import { model } from './model.js';
-import { startReader } from './photos.js';
-import { BigButton, Dialog, html } from './views/common.js';
-import { Corners } from './views/corners.js';
-import { Home } from './views/home.js';
+import { removeOldPhotos } from './storage.js';
+import { html } from './views/common.js';
 import { Live } from './views/live.js';
 import { Score } from './views/score.js';
+import { Start } from './views/start.js';
 
 function App() {
   const [, redraw] = useReducer((n) => n + 1, 0);
-  const shown = useRef(model.screen), page = useRef();
+  const shown = useRef(model.screen), page = useRef(), { screen } = model;
   model.listener = redraw;
-  const { screen, working, error } = model;
   useEffect(() => {
     if (shown.current === screen) return;
     shown.current = screen;
@@ -20,21 +18,14 @@ function App() {
     page.current.querySelector('h1')?.focus({ preventScroll: true });
   }, [screen]);
   return html`
-    <div ref=${page} class="page" inert=${!!working}>
-      ${screen === 'home' && html`<${Home} />`}
+    <div ref=${page} class="page">
+      ${screen === 'start' && html`<${Start} />`}
       ${screen === 'live' && html`<${Live} />`}
-      ${screen === 'corners' && html`<${Corners} key=${model.pending} />`}
       ${screen === 'score' && html`<${Score} />`}
-    </div>
-    <div class="working" role="status">${working && html`<div><i class="spinner"></i>${working}</div>`}</div>
-    ${error && html`
-      <${Dialog} label="Something went wrong" onClose=${() => model.set({ error: null })}>
-        <p>${error}</p>
-        <${BigButton} filled onClick=${() => model.set({ error: null })}>OK<//>
-      <//>`}`;
+    </div>`;
 }
 
-startReader();
+removeOldPhotos();
 model.start();
 const root = document.getElementById('app');
 root.textContent = '';

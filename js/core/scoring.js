@@ -11,15 +11,11 @@ export const HALVES = ['red', 'blue', 'yellow', 'hidden'];
 /** Halves of each color in the whole game: 4 red/blue, 20 red/yellow, 20 blue/yellow, 19 yellow/yellow pins. */
 export const IN_GAME = { red: 24, blue: 24, yellow: 78 };
 
-export const newState = () => ({
-  stacks: {},          // goal id -> halves
-  toggles: {},         // quadrant -> 'yellow' | 'red' | 'blue'
-  robots: { red: 0, blue: 0 },
-  autonomous: 'notSet', // 'notSet' | 'red' | 'blue' | 'tie' | 'noBonus'
-  // Autonomous Win Points count toward rankings, not toward the match score.
-  winPoint: { red: false, blue: false },
-});
-
+/**
+ * The functions below take a state, see stateOf() in match.js:
+ *   stacks: goal id -> halves     toggles: quadrant -> 'yellow' | 'red' | 'blue'
+ *   robots: { red, blue }         autonomous: 'notSet' | 'red' | 'blue' | 'tie' | 'noBonus'
+ */
 export const stackOf = (state, goal) => state.stacks[goal] ?? [];
 export const toggleOf = (state, quadrant) => state.toggles[quadrant] ?? 'yellow';
 

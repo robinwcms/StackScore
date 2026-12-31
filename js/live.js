@@ -1,57 +1,28 @@
-// The live camera and the motion sensor. Sends one picture at a time to the worker and passes on the map.
+// The live camera. Sends one picture at a time to the worker and passes on what it found.
 
-// The map counts matching looks, not seconds. On a fast phone, a robot driving past a stack could then
-// look like pins being taken off. Four looks a second is what the rules were tried with.
-const BETWEEN_LOOKS = 250, SENSOR_WAIT = 3000; // ms
-
-/** Which way is up in the picture's axes (x right, y down, z away from the phone). angle: screen.orientation.angle */
-export function upInPicture({ x, y, z }, angle) {
-  const turn = (angle * Math.PI) / 180, c = Math.cos(turn), s = Math.sin(turn);
-  const up = [x * c - y * s, -(x * s + y * c), -z];
-  // iPhones and Androids give opposite signs. Up is toward the top of the picture and, as the camera
-  // looks down at the field, back toward the phone. Held sideways with the screen's rotation locked,
-  // the picture lies on its side, and only the second part tells the two apart.
-  return up[1] + up[2] > 0 ? up.map((v) => -v) : up;
-}
-
-/** Gravity on its own. Walking shakes the phone enough to tilt "up" by 10 degrees, so take that out if the phone can tell the two apart. */
-export function gravityIn({ accelerationIncludingGravity: g, acceleration: a }) {
-  if (g?.x == null) return null;
-  const rest = a?.x == null ? g : { x: g.x - a.x, y: g.y - a.y, z: g.z - a.z };
-  return Math.hypot(rest.x, rest.y, rest.z) > 5 ? rest : g;
-}
+// The match counts looks that agree, not seconds. On a fast phone, a robot driving past a stack could then
+// look like pins being taken off, so never look more often than the rules were tried with.
+const BETWEEN_LOOKS = 250; // ms
 
 /**
- * Call this from a tap: iPhones only ask for the camera and the motion sensor then.
- * onLook gets { map, found } after every look. When there is no map, `failed` says why:
- *   'sensor'  nothing from the motion sensor yet. It keeps waiting for it.
- *   'camera' or 'reader'  the camera or the worker stopped. Call stop().
- * Returns { stop, setMap }. Use setMap after a change by hand.
+ * onLook gets { match, marks } after every look. marks is null when the field wasn't found, see takeLook() in core/livelook.js.
+ * onStop gets 'camera' or 'reader' when one of them stops by itself.
+ * Returns { stop, setMatch }. Use setMatch after a change by hand, because the worker has its own copy.
+ * Throws what the browser says when it can't start the camera, and 'unsupported' when it doesn't know how to.
  */
-export async function startLive(video, { map, practice }, onLook) {
+export async function startLive(video, { match, practice }, onLook, onStop) {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('unsupported');
-  // Ask for the sensor first. After waiting for the camera, an iPhone no longer counts this as a tap.
-  const motion = globalThis.DeviceMotionEvent;
-  if (motion?.requestPermission && await motion.requestPermission().catch(() => 'denied') !== 'granted') throw new Error('motion');
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
   });
-  let up = null, stopped = false, worker = null, screenLock = null, lastLook = 0, changes = 0;
-  const onMotion = (event) => {
-    const gravity = gravityIn(event);
-    if (!gravity) return;
-    const now = upInPicture(gravity, globalThis.screen?.orientation?.angle ?? 0);
-    up = up ? up.map((v, i) => v * 0.8 + now[i] * 0.2) : now; // smooth out what shaking is left
-  };
+  let stopped = false, worker = null, screenLock = null, lastLook = 0, changes = 0;
   const stop = () => {
     stopped = true;
-    removeEventListener('devicemotion', onMotion);
     worker?.terminate();
     screenLock?.release();
     stream.getTracks().forEach((track) => track.stop());
     video.srcObject = null;
   };
-  addEventListener('devicemotion', onMotion);
   try {
     video.srcObject = stream;
     await video.play();
@@ -62,19 +33,16 @@ export async function startLive(video, { map, practice }, onLook) {
   }
   navigator.wakeLock?.request('screen').then((lock) => { if (stopped) lock.release(); else screenLock = lock; }).catch(() => {});
 
-  const fail = (failed) => { if (!stopped) onLook({ map: null, found: false, failed }); };
-  stream.getVideoTracks()[0].addEventListener('ended', () => fail('camera'));
-  setTimeout(() => { if (!up) fail('sensor'); }, SENSOR_WAIT);
+  const giveUp = (why) => { if (!stopped) onStop(why); };
+  stream.getVideoTracks()[0].addEventListener('ended', () => giveUp('camera'));
 
-  const setMap = (changed) => worker.postMessage({ map: changed, practice, changes: ++changes });
+  const setMatch = (changed) => worker.postMessage({ match: changed, practice, changes: ++changes });
   const next = async () => {
     if (stopped) return;
-    const frame = up && video.videoWidth && !document.hidden ? await createImageBitmap(video).catch(() => null) : null;
+    const frame = video.videoWidth && !document.hidden ? await createImageBitmap(video).catch(() => null) : null;
     if (!frame) { setTimeout(next, 200); return; }
-    const longest = Math.max(frame.width, frame.height);
     lastLook = performance.now();
-    // A phone's normal lens is about 0.75 to 0.95 times the picture's longest side.
-    if (!stopped) worker.postMessage({ frame, up, lenses: [0.72, 0.85, 1].map((k) => k * longest), at: Date.now() }, [frame]);
+    if (!stopped) worker.postMessage({ frame, at: Date.now() }, [frame]);
   };
   worker.onmessage = ({ data }) => {
     if (stopped) return;
@@ -82,8 +50,22 @@ export async function startLive(video, { map, practice }, onLook) {
     if (data.changes === changes) onLook(data);
     setTimeout(next, Math.max(0, lastLook + BETWEEN_LOOKS - performance.now()));
   };
-  worker.onerror = () => fail('reader');
-  setMap(map);
+  worker.onerror = () => giveUp('reader');
+  setMatch(match);
   next();
-  return { stop, setMap };
+  return { stop, setMatch };
+}
+
+/** Some privacy settings hand back made-up pixels, which would give a made-up score. */
+export function pixelsAreHidden() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 8;
+  const context = canvas.getContext('2d');
+  context.fillStyle = 'rgb(200, 100, 40)';
+  context.fillRect(0, 0, 8, 8);
+  const { data } = context.getImageData(0, 0, 8, 8);
+  for (let i = 0; i < data.length; i += 4) {
+    if (Math.abs(data[i] - 200) > 8 || Math.abs(data[i + 1] - 100) > 8 || Math.abs(data[i + 2] - 40) > 8) return true;
+  }
+  return false;
 }

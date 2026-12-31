@@ -1,7 +1,7 @@
 {
   "name": "StackScore",
   "short_name": "StackScore",
-  "description": "Score a V5RC Override match live with your phone's camera, or from a photo of the finished field.",
+  "description": "Point your phone at a V5RC Override field and watch the score.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

@@ -1,0 +1,190 @@
+// How the camera's looks and changes by hand come together in the app's own copy of the field.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { MAYBE_EMPTY } from '../js/core/analyzer.js';
+import * as m from '../js/core/match.js';
+import { countZone, score, stackOf, toggleOf } from '../js/core/scoring.js';
+
+const clear = (halves, more = {}) => ({ halves, confidence: 0.8, note: null, room: 12, ...more });
+const roller = (color, more = {}) => ({ color, confidence: 0.9, note: null, ...more });
+const show = (match, goals, toggles = {}, times = 10) => {
+  for (let i = 0; i < times; i++) match = m.addLook(match, { goals, toggles }, i * 300);
+  return match;
+};
+const points = (match) => ['red', 'blue'].map((side) => score(m.stateOf(match), side).total);
+const TALL = ['yellow', 'hidden', 'red', 'hidden', 'red'];
+
+// What the camera sees
+
+test('a new match is 0 to 0 and says nothing has been seen', () => {
+  assert.deepEqual(points(m.newMatch()), [0, 0]);
+  assert.equal(m.seenCount(m.newMatch()), 0);
+  assert.equal(m.spotStatus(m.newMatch().goals.center, 0), 'unseen');
+});
+
+test('looking at the same goal for longer never adds more points', () => {
+  const once = show(m.newMatch(), { red1Alliance: clear(TALL) }, { red1: roller('red') });
+  assert.deepEqual(points(once), [20, 0]);
+  assert.deepEqual(points(show(once, { red1Alliance: clear(TALL) }, { red1: roller('red') }, 200)), [20, 0]);
+});
+
+test('one wrong look changes nothing', () => {
+  const match = show(m.newMatch(), { red1Alliance: clear(TALL) });
+  assert.deepEqual(show(match, { red1Alliance: clear(['blue']) }, {}, 1).goals.red1Alliance.value, TALL);
+});
+
+test('panning adds up, and whatever is out of view keeps its value', () => {
+  const left = show(m.newMatch(), { red1Alliance: clear(TALL) }, { red1: roller('blue') });
+  assert.deepEqual(points(left), [10, 10]);
+  const both = show(left, { blue1Alliance: clear(['blue']) }, { blue1: roller('red') }, 50);
+  assert.deepEqual(both.goals.red1Alliance.value, TALL);
+  assert.equal(both.toggles.red1.value, 'blue');
+  assert.deepEqual(points(both), [10, 15]);
+});
+
+test('a flipped roller is picked up when the phone comes back to it', () => {
+  const before = show(m.newMatch(), { red1Alliance: clear(TALL) }, { red1: roller('blue') });
+  const after = show(before, { red1Alliance: clear(TALL) }, { red1: roller('red') });
+  assert.equal(after.toggles.red1.value, 'red');
+  assert.deepEqual([points(before), points(after)], [[10, 10], [20, 0]]);
+});
+
+test('pins that were taken off come off the score, but only after more looks', () => {
+  const match = show(m.newMatch(), { red1Alliance: clear(TALL) }), short = { red1Alliance: clear(['yellow', 'hidden', 'red']) };
+  assert.deepEqual(show(match, short, {}, 5).goals.red1Alliance.value, TALL);
+  assert.deepEqual(show(match, short, {}, 8).goals.red1Alliance.value, ['yellow', 'hidden', 'red']);
+});
+
+test('a blocked goal, a cut-off stack and a stack that vanishes all keep the old value', () => {
+  const match = show(m.newMatch(), { red1Alliance: clear(TALL) });
+  const same = (reading) => assert.deepEqual(show(match, { red1Alliance: reading }, {}, 60).goals.red1Alliance.value, TALL);
+  same(clear([], { note: 'Something may be blocking this goal', confidence: 0.45 }));
+  same(clear(['yellow'], { room: 3 }));
+  same(clear([], { confidence: 0.35, note: 'Colors were hard to read' }));
+  same(clear([]));
+  assert.equal(m.spotStatus(show(match, { red1Alliance: clear([]) }).goals.red1Alliance, 0), 'check');
+});
+
+test('it says what is in the way of a goal that was never read, but not at once', () => {
+  const goal = (match) => match.goals.red1Alliance, cut = { red1Alliance: clear(TALL, { room: 6 }) }, blocked = { red1Alliance: clear([], { note: 'Something may be blocking this goal', confidence: 0.45 }) };
+  assert.equal(goal(show(m.newMatch(), cut, {}, 3)).check, null);
+  assert.equal(goal(show(m.newMatch(), cut)).check, 'Show the top of its stack');
+  assert.equal(goal(show(m.newMatch(), blocked)).check, 'Something is in front of it');
+  const read = goal(show(show(m.newMatch(), cut), { red1Alliance: clear(TALL) }));
+  assert.deepEqual([read.value, read.check], [TALL, null]);
+  assert.equal(goal(show(show(m.newMatch(), { red1Alliance: clear(TALL) }), blocked, {}, 60)).check, null, 'a robot passing by is nothing special');
+});
+
+test('a goal that may be empty changes nothing from close by, and says to look from farther away', () => {
+  const close = { red1Alliance: clear(['red'], { note: MAYBE_EMPTY, confidence: 0.35 }) }, asks = 'Look at it from farther away';
+  const goal = (match) => { const { value, check } = match.goals.red1Alliance; return [value, check]; };
+  assert.deepEqual(goal(show(m.newMatch(), close)), [null, asks]);
+  assert.deepEqual(goal(show(show(m.newMatch(), close), { red1Alliance: clear(['red']) })), [['red'], null]);
+  // It fits both of these, so there is nothing to ask.
+  for (const known of [[], ['red']]) assert.deepEqual(goal(show(show(m.newMatch(), { red1Alliance: clear(known) }), close)), [known, null]);
+  assert.deepEqual(goal(show(show(m.newMatch(), { red1Alliance: clear(TALL) }), close)), [TALL, asks]);
+  assert.deepEqual(goal(show(m.setStack(m.newMatch(), TALL, 'red1Alliance'), close)), [TALL, null]);
+});
+
+test('a black goal can only be empty in practice', () => {
+  const empty = { center: clear([], { note: 'No pins found, but this goal starts with one', confidence: 0.4 }) };
+  assert.equal(show(m.newMatch(), empty).goals.center.value, null);
+  let match = m.newMatch();
+  for (let i = 0; i < 4; i++) match = m.addLook(match, { goals: empty, toggles: {} }, i * 300, true);
+  assert.deepEqual(match.goals.center.value, []);
+});
+
+test('switching from practice to a match looks again at black goals the camera called empty', () => {
+  const empty = clear([], { note: 'No pins found, but this goal starts with one', confidence: 0.4 });
+  let match = m.newMatch();
+  for (let i = 0; i < 4; i++) match = m.addLook(match, { goals: { center: empty, red1Neutral: empty, blue1Neutral: clear(TALL), red1Alliance: clear([]) }, toggles: {} }, 0, true);
+  const real = m.forMatch(m.setStack(match, [], 'red1Neutral'));
+  assert.equal(real.goals.center.value, null);
+  assert.deepEqual(real.goals.red1Neutral.value, [], 'entered by hand, so it stays');
+  assert.deepEqual([real.goals.blue1Neutral.value, real.goals.red1Alliance.value], [TALL, []]);
+});
+
+test('something the camera has not seen for a while fades, but what a person entered does not', () => {
+  const seen = show(m.newMatch(), { center: clear(['yellow']) }).goals.center, entered = m.setStack(m.newMatch(), ['yellow'], 'center').goals.center;
+  assert.deepEqual([m.spotStatus(seen, 5000), m.spotStatus(seen, 60_000)], ['fresh', 'old']);
+  assert.equal(m.spotStatus(entered, 60_000), 'fresh');
+});
+
+// Changes by hand
+
+test('a correction by hand is never overwritten', () => {
+  const match = show(m.setStack(m.newMatch(), ['red'], 'red1Alliance'), { red1Alliance: clear(TALL) }, {}, 60);
+  assert.deepEqual(match.goals.red1Alliance.value, ['red']);
+  assert.equal(m.spotStatus(match.goals.red1Alliance, 0), 'check');
+  const toggled = show(m.setToggle(m.newMatch(), 'yellow', 'red1'), {}, { red1: roller('red') }, 60);
+  assert.equal(toggled.toggles.red1.value, 'yellow');
+});
+
+test('looking again forgets what was there, even a correction by hand', () => {
+  const fixed = m.setStack(show(m.newMatch(), { red1Alliance: clear(TALL) }), ['red'], 'red1Alliance'), again = m.lookAgain(fixed, 'goals', 'red1Alliance');
+  assert.deepEqual([m.seenCount(fixed), m.seenCount(again)], [1, 0]);
+  assert.deepEqual(show(again, { red1Alliance: clear([]) }).goals.red1Alliance.value, []);
+});
+
+test("pins counted by hand aren't counted again when the camera sees the goal next to it", () => {
+  const byHand = ['red', 'yellow', 'blue'].reduce((match, half) => m.addPin(match, half, 'red1Neutral'), m.newMatch());
+  const later = show(byHand, { red1Alliance: clear(['red']), red1Neutral: clear(['yellow']) });
+  assert.deepEqual(countZone(m.stateOf(later), 'red1'), countZone(m.stateOf(byHand), 'red1'));
+  // A fix to one stack doesn't stop the camera from reading the other.
+  const fixed = show(m.setStack(m.newMatch(), ['blue'], 'red1Neutral'), { red1Alliance: clear(['red']) });
+  assert.deepEqual(stackOf(m.stateOf(fixed), 'red1Alliance'), ['red']);
+});
+
+test('− takes a pin off the neighbor when the chosen goal has none', () => {
+  const match = m.removePin(show(m.newMatch(), { red1Alliance: clear(['red']), red1Neutral: clear(['yellow']) }), 'red', 'red1Neutral');
+  assert.deepEqual([stackOf(m.stateOf(match), 'red1Alliance'), stackOf(m.stateOf(match), 'red1Neutral')], [[], ['yellow']]);
+});
+
+// What still needs a person
+
+const seenAll = () => show(m.newMatch(), Object.fromEntries(Object.keys(m.newMatch().goals).map((id) => [id, clear(['yellow'])])), { red1: roller('red'), red2: roller('blue'), blue1: roller('yellow'), blue2: roller('yellow') });
+
+test('at the end it asks about what was never seen', () => {
+  const match = show(m.newMatch(), { red1Alliance: clear(TALL) }, { red1: roller('yellow') });
+  assert.ok(m.goalsToCheck(match).includes('center') && !m.goalsToCheck(match).includes('red1Alliance'));
+  assert.deepEqual(m.togglesToCheck(match), ['red2', 'blue1', 'blue2']);
+  assert.equal(m.reasonToLook(match, 'goals', 'center'), 'The camera never had a clear look');
+  assert.equal(m.reasonToLook(match, 'goals', 'red1Alliance'), null);
+});
+
+test("someone who counts everything by hand isn't asked about the camera", () => {
+  const match = m.addPin(m.newMatch(), 'red', 'center');
+  assert.deepEqual([m.goalsToCheck(match), m.togglesToCheck(match)], [[], []]);
+  assert.deepEqual(m.openItems(match), ['midfield robots not entered', 'autonomous bonus not set']);
+});
+
+test('a red or blue toggle always needs a yes, because the camera cannot see whether it is seated', () => {
+  let match = seenAll();
+  assert.deepEqual(m.togglesToCheck(match), ['red1', 'red2']);
+  assert.ok(m.openItems(match).includes('2 toggles to check'));
+  match = m.setToggle(m.approveToggle(match, 'red1'), 'yellow', 'red2');
+  assert.deepEqual(m.togglesToCheck(match), []);
+  assert.equal(toggleOf(m.stateOf(match), 'red1'), 'red');
+  // If it flips after that, the yes was about something else.
+  match = show(show(match, {}, { red1: roller('red') }, 20), {}, { red1: roller('blue') });
+  assert.equal(toggleOf(m.stateOf(match), 'red1'), 'blue');
+  assert.deepEqual(m.togglesToCheck(match), ['red1']);
+});
+
+test('"looks right" settles a whole zone, also a goal that was never seen', () => {
+  const match = show(m.newMatch(), { red1Alliance: clear(TALL) }, { red1: roller('red') });
+  assert.ok(m.zoneNeedsLook(match, 'red1'));
+  const fine = m.approveZone(match, 'red1');
+  assert.ok(!m.zoneNeedsLook(fine, 'red1') && m.zoneNeedsLook(fine, 'red2'));
+  assert.deepEqual(points(fine), points(match));
+  // Going back to the camera can still fill it in.
+  assert.deepEqual(show(fine, { red1Neutral: clear(['yellow']) }).goals.red1Neutral.value, ['yellow']);
+  // But not next to pins that were counted by hand, or they could count twice.
+  const counted = m.approveZone(m.addPin(match, 'yellow', 'red1Alliance'), 'red1');
+  assert.deepEqual(show(counted, { red1Neutral: clear(['yellow']) }).goals.red1Neutral.value, []);
+});
+
+test('a match that was saved and loaded goes on as before', () => {
+  const match = show(m.newMatch(), { red1Alliance: clear(TALL) }, {}, 3), again = show(JSON.parse(JSON.stringify(match)), { red1Alliance: clear(TALL) }, {}, 1);
+  assert.deepEqual(again.goals.red1Alliance.value, TALL);
+});

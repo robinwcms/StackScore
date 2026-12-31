@@ -1,90 +1,32 @@
-// Reads a finished field from one photo.
+// Reads the goals and toggles from one camera picture.
 //
-// The goals and toggles never move, so nothing has to be "found". The four wall corners give the
-// camera position, that gives the exact strip of pixels above each goal, and the strip is then
-// matched against stacks that can really be built.
-import { add, length, solveCamera, sortCorners, times, vec } from './camera.js';
+// They never move, so nothing has to be "found". Where the phone is gives the exact strip of pixels
+// above each goal, and the strip is then matched against stacks that can really be built.
+import { add, length, times, vec } from './camera.js';
 import { BLUE, ColorReader, DARK, OUTSIDE, RED, YELLOW, colorOf, count, newSlice, pixelIndex, scaled, shareOf } from './colors.js';
 import { SLICES, decode } from './decoder.js';
 import { GOALS, GOAL_IDS, QUADRANTS, SIZE, outward } from './field.js';
 
-// How much a wide lens can curve the picture, from a little to a lot. See solveCamera().
-const LENSES = [-0.04, -0.08, -0.12, -0.16, -0.2, -0.24];
 const BLOCKED = 'Something may be blocking this goal';
 export const MAYBE_EMPTY = 'An empty goal looks the same from this high up';
 
 /**
- * Reads a photo like analyze(), and also corrects for wide, curved lenses like those of action cameras. They
- * move the goals away from where they are expected, so when three or more goals get a note, it reads the photo
- * again as if it came from each of these lenses and keeps the clearest reading.
+ * image: { width, height, data } like ImageData. camera: where the phone is, from finder.js.
+ * Goals that aren't completely in the picture are left out. For the others, `room` is how many pin
+ * heights of clear picture there are above the goal's rim.
  */
-export function analyzePhoto(image, corners, focal35 = null, turn = null) {
-  let best = analyze(image, corners, focal35, turn);
-  if (!best || Object.values(best.goals).filter((goal) => goal.note).length < 3) return best;
-  const clearness = ({ goals }) => Object.values(goals).reduce((sum, goal) => sum + goal.confidence / 2 + (goal.note === BLOCKED ? 0 : 1), 0);
-  // Most photos come from an ordinary lens, so a curved one has to be clearly better, by as much as one goal going from no idea to sure.
-  let most = clearness(best) + 0.5;
-  for (const lens of LENSES) {
-    const analysis = analyze(image, corners, focal35, turn, lens);
-    if (!analysis || clearness(analysis) <= most) continue;
-    best = analysis;
-    most = clearness(analysis);
-  }
-  return best;
-}
-
-/**
- * image: { width, height, data } like ImageData. corners: four points in pixels, in any order.
- * turn: 0 to 3 quarter turns to force which side is red, or null to work it out from the goals.
- * lens: how much the lens curves the picture, see solveCamera().
- * Returns null when the corners can't belong to a field.
- */
-export function analyze(image, corners, focal35 = null, turn = null, lens = 0) {
-  const sorted = sortCorners(corners);
-  if (sorted.length !== 4) return null;
-  let best = null, second = -Infinity;
-  for (let t = 0; t < 4; t++) {
-    if (turn !== null && turn !== t) continue;
-    const camera = solveCamera([0, 1, 2, 3].map((i) => sorted[(i + t) % 4]), image.width, image.height, focal35, lens);
-    if (!camera || !(camera.position.z > SIZE.rimHeight + 50)) continue;
-    const reader = new ColorReader(image, camera), score = orientationScore(image, camera, reader);
-    if (best && score <= best.score) {
-      second = Math.max(second, score);
-    } else {
-      second = Math.max(second, best?.score ?? -Infinity);
-      best = { score, camera, reader, turn: t };
-    }
-  }
-  if (!best) return null;
-  const { camera, reader } = best;
-  const gap = Number.isFinite(second) ? best.score - second : 1;
-  return {
-    goals: Object.fromEntries(GOAL_IDS.map((id) => [id, readGoal(id, image, camera, reader)])),
-    toggles: Object.fromEntries(QUADRANTS.map((q) => [q, readToggle(q, image, camera, reader)])),
-    camera,
-    // How clearly the red and blue goals showed which way round the field is.
-    orientationConfidence: turn !== null ? 1 : Math.min(1, Math.max(0, gap)),
-    orientation: best.turn,
-    lens,
-  };
-}
-
-// Which way round
-
-/** Red goals sit on red's side and blue goals on blue's, which settles the rotation. */
-function orientationScore(image, camera, reader) {
-  let total = 0;
+export function readField(image, camera) {
+  const reader = new ColorReader(image, camera), goals = {};
   for (const id of GOAL_IDS) {
-    const { kind } = GOALS[id];
-    if (kind === 'center') continue;
-    const body = bodyTint(id, image, camera, reader);
-    if (kind === 'red') total += body.red - body.blue;
-    else if (kind === 'blue') total += body.blue - body.red;
-    else total += 0.5 * body.dark - 0.5 * (body.red + body.blue);
+    const room = roomAbove(id, image, camera);
+    if (room >= 0) goals[id] = { ...readGoal(id, image, camera, reader, room), room };
   }
-  return total / 6;
+  return { goals, toggles: Object.fromEntries(QUADRANTS.map((q) => [q, readToggle(q, image, camera, reader)])) };
 }
 
+// Stacks
+
+/** How much of a goal's own body shows its color. */
 function bodyTint(id, image, camera, reader) {
   const column = makeColumn(id, camera, 70), e = newSlice();
   let total = 0;
@@ -100,8 +42,6 @@ function bodyTint(id, image, camera, reader) {
   return scaled(e, 1 / Math.max(total, 1));
 }
 
-// Stacks
-
 /** An upright strip through the middle of a goal, turned to face the camera. */
 function makeColumn(id, camera, surface) {
   const p = GOALS[id], eye = camera.position, toCamera = vec(eye.x - p.x, eye.y - p.y, 0);
@@ -115,7 +55,7 @@ function makeColumn(id, camera, surface) {
 
 /**
  * Finds the goal's own body near where it should be and returns how far off it is, in mm.
- * This soaks up most of the error from imprecise corner taps.
+ * This soaks up most of the error in where the phone is thought to be.
  */
 function locate(id, image, camera, reader) {
   const goal = GOALS[id], column = makeColumn(id, camera, 80);
@@ -151,7 +91,7 @@ function locate(id, image, camera, reader) {
 
 const STEEP = Math.tan(Math.PI / 6);  // looking down by more than 30 degrees
 
-function readGoal(id, image, camera, reader) {
+function readGoal(id, image, camera, reader, room) {
   const goal = GOALS[id], column = makeColumn(id, camera, 22), half = SIZE.pinHalfHeight, top = goal.height;
   const anchor = locate(id, image, camera, reader), anchored = anchor.quality > 0.5;
 
@@ -228,7 +168,7 @@ function readGoal(id, image, camera, reader) {
     return out;
   };
 
-  // Stacks lean and corner taps are never perfect, so try small moves and keep the best fit.
+  // Stacks lean and the place of the phone is never perfect, so try small moves and keep the best fit.
   // When the goal's body was found, only small ones.
   const start = anchored ? anchor : { shift: 0, rise: 0 };
   const spread = anchored ? 18 : 60, climb = anchored ? 20 : 32, tries = anchored ? 6 : 10;
@@ -263,29 +203,28 @@ function readGoal(id, image, camera, reader) {
   }
 
   let note = null;
-  // A stack that reaches the edge of the photo may go on past it.
-  if (Math.min(...used.map((s) => s.seen)) < 0.5 || roomAbove(id, image, camera) < halves.length + 1) {
-    note = 'Partly outside the photo'; confidence = Math.min(confidence, 0.2);
+  // A stack that reaches the edge of the picture may go on past it.
+  if (Math.min(...used.map((s) => s.seen)) < 0.5 || room < halves.length + 1) {
+    note = 'Partly outside the picture'; confidence = Math.min(confidence, 0.2);
   } else if (bodySeen < 0.25) {
     note = BLOCKED; confidence = Math.min(confidence, 0.45);
+  } else if (!halves.length && Math.max(...slices(start.shift, start.rise, 0).slice(1, 6).map(colorOf)) > 0.8) {
+    // Pins can't float above an empty goal. Either the lowest one was missed, or this is something behind it.
+    note = 'Colors were hard to read'; confidence = Math.min(confidence, 0.35);
   } else if (!halves.length && own === null) {
     // Every neutral goal starts with a pin in it, and those can't be removed (SG10).
     note = 'No pins found, but this goal starts with one'; confidence = Math.min(confidence, 0.4);
   } else if (own !== null && halves.length === 1 && halves[0] === goal.kind && column.tilt > STEEP) {
     // From above, the far rim of an empty goal is where the pin would be, and the height check can't tell them apart.
-    // Below 0.4, a second photo from above can't confirm it. One from farther away or lower down can.
     note = MAYBE_EMPTY; confidence = Math.min(confidence, 0.35);
   } else if (confidence < 0.66) {
     note = 'Colors were hard to read';
   }
-
-  const shown = Math.max(top + half * (halves.length + 1), 420);
-  const crop = bounds([[-150, 0], [150, 0], [-150, shown], [150, shown]].map(([u, z]) => column.point(u, z)), image, camera);
-  return { halves, confidence, note, crop };
+  return { halves, confidence, note };
 }
 
 /** How many pin heights of clear picture there are above a goal's rim, or -1 when the goal isn't completely in the picture. */
-export function roomAbove(id, { width, height }, camera) {
+function roomAbove(id, { width, height }, camera) {
   const goal = GOALS[id], edge = Math.max(width, height) * 0.01;
   const inside = (z) => {
     const p = camera.project(vec(goal.x, goal.y, z));
@@ -342,8 +281,7 @@ function readToggle(quadrant, image, camera, reader) {
     rows.push(scaled(e, 1 / steps));
   }
 
-  const crop = bounds([[-430, 200], [430, 200], [-430, 460], [430, 460]].map(([u, z]) => point(u, z)), image, camera);
-  if (!(Math.max(...rows.map((r) => r.seen)) > 0.4)) return { color: 'yellow', confidence: 0, note: 'Outside the photo', crop: null };
+  if (!(Math.max(...rows.map((r) => r.seen)) > 0.4)) return { color: 'yellow', confidence: 0, note: 'Outside the picture' };
 
   for (const level of [0.6, 0.4, 0.25]) {
     for (let i = 0; i + 1 < rows.length; i++) {
@@ -355,7 +293,7 @@ function readToggle(quadrant, image, camera, reader) {
         if (fromOutside) {
           note = 'Seen from outside the wall';
         } else if (confidence < 0.6) {
-          return { color, confidence, note: 'Partly blocked or hard to read', crop };
+          return { color, confidence, note: 'Partly blocked or hard to read' };
         } else if (color === 'yellow' && (run - i < 4 || run - i > 18)) {
           // Thinner or thicker than a toggle looks, so it could be something else.
           note = 'Partly blocked or hard to read';
@@ -365,23 +303,14 @@ function readToggle(quadrant, image, camera, reader) {
           note = 'The background is a similar color';
         }
         if (note) confidence = Math.min(confidence, 0.5);
-        return { color, confidence, note, crop };
+        return { color, confidence, note };
       }
     }
   }
-  return { color: 'yellow', confidence: 0.1, note: "Couldn't see the toggle", crop };
+  return { color: 'yellow', confidence: 0.1, note: "Couldn't see the toggle" };
 }
 
 // Helpers
 
 /** Rounds halves away from zero. Math.round sends -2.5 to -2, which would favor one side of a goal. */
 const awayFromZero = (v) => Math.sign(v) * Math.round(Math.abs(v));
-
-function bounds(points, image, camera) {
-  const p = points.map((q) => camera.project(q));
-  if (p.includes(null)) return null;
-  const xs = p.map((q) => q.x), ys = p.map((q) => q.y);
-  const x0 = Math.max(0, Math.min(...xs)), x1 = Math.min(image.width, Math.max(...xs));
-  const y0 = Math.max(0, Math.min(...ys)), y1 = Math.min(image.height, Math.max(...ys));
-  return x1 - x0 > 4 && y1 - y0 > 4 ? { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } : null;
-}

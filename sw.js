@@ -5,11 +5,10 @@
 // version number to update: publish the files and visitors get them the second time they open the site.
 const FILES = [
   './', 'style.css', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png',
-  'js/main.js', 'js/model.js', 'js/photos.js', 'js/exif.js', 'js/storage.js', 'js/worker.js', 'js/vendor/preact-htm.js',
-  'js/live.js', 'js/live-worker.js', 'js/core/finder.js', 'js/core/livelook.js', 'js/core/livemap.js',
-  'js/views/common.js', 'js/views/corners.js', 'js/views/field.js', 'js/views/home.js', 'js/views/live.js', 'js/views/score.js',
-  'js/core/analyzer.js', 'js/core/camera.js', 'js/core/card.js', 'js/core/colors.js', 'js/core/decoder.js',
-  'js/core/field.js', 'js/core/nudge.js', 'js/core/scoring.js',
+  'js/main.js', 'js/model.js', 'js/storage.js', 'js/live.js', 'js/live-worker.js', 'js/vendor/preact-htm.js',
+  'js/views/common.js', 'js/views/field.js', 'js/views/live.js', 'js/views/score.js', 'js/views/start.js',
+  'js/core/analyzer.js', 'js/core/camera.js', 'js/core/colors.js', 'js/core/decoder.js', 'js/core/field.js',
+  'js/core/finder.js', 'js/core/livelook.js', 'js/core/match.js', 'js/core/scoring.js',
 ];
 // Other GitHub Pages sites of the same account share this storage, so only touch our own.
 const PREFIX = 'stackscore-copy-', COMPLETE = 'complete';
@@ -40,7 +39,20 @@ let updating = null;
 /** Waits a little, so a page that is still loading gets all its files from one copy. */
 const updateSoon = () => (updating ??= new Promise((done) => setTimeout(done, 5000)).then(fetchCopy).catch(() => {}).finally(() => { updating = null; }));
 
-self.addEventListener('install', (event) => { self.skipWaiting(); event.waitUntil(fetchCopy()); });
+let replaces = false; // whether an older version was here before this one
+self.addEventListener('install', (event) => {
+  self.skipWaiting();
+  event.waitUntil((async () => { replaces = !!(await currentCopy()); await fetchCopy(); })());
+});
+
+// This only runs after this file has changed, for example because the site has other screens now. Someone on the first
+// screen has nothing to lose, so they get the new version right away. Everyone else gets it the next time.
+self.addEventListener('activate', (event) => event.waitUntil((async () => {
+  await self.clients.claim();
+  if (!replaces) return;
+  // Without await: the page can only load once this is done, so waiting for it here would never end.
+  for (const page of await self.clients.matchAll({ type: 'window' })) if (!new URL(page.url).hash) page.navigate(page.url).catch(() => {});
+})()));
 
 self.addEventListener('fetch', (event) => {
   const { request } = event, url = new URL(request.url);

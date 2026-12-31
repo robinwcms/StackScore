@@ -1,86 +1,77 @@
-# StackScore for the web
+# StackScore
 
-Scores a V5RC Override (2026-27) match, live through a phone's camera or from photos of the finished field. It runs in the browser. Photos and scoring by hand also work on a computer.
+Scores a V5RC Override (2026-27) match live. Open it, press **Start** and point your phone at the field. The score appears on the camera picture and changes when the field does. There are no photos to take, no corners to mark and nothing to upload.
 
-Everything happens on your device. Camera pictures and photos are never uploaded, and the page isn't allowed to send anything to another site.
+It runs in the browser, on the phone itself. Camera pictures never leave it, and the page isn't allowed to send anything to another site.
 
-## Publish it with GitHub Pages
+## Use it
 
-There is nothing to build. The files in this folder are the site.
+1. Press **Start** and allow the camera. That is the only permission it needs.
+2. Stand anywhere around the field with at least three goals in the picture. Hold the phone upright, so the tops of the stacks are in view.
+3. Move around until all nine goals and four toggles have been seen. What it counted is drawn next to each real stack, so you can compare them level by level.
+4. When something changes, point the phone at it again. The score follows.
+5. Press **Finish** for the score sheet. Check what it asks about, and enter the robots in the Midfield.
 
-1. Put everything in this folder at the top level of a public GitHub repository, so `index.html` isn't inside another folder.
-2. In the repository, open **Settings**, then **Pages**.
-3. Under **Build and deployment**, set Source to **Deploy from a branch**, choose **main** and **/ (root)**, and press Save.
-4. After a minute or two the site is at `https://YOUR-NAME.github.io/REPOSITORY-NAME/`.
+To try it without a field, play a match video on a computer and point your phone at the screen.
 
-After a change, visitors get the new version the second time they open the site. The first visit still shows the copy saved on their device, which is what lets it work without a connection.
-
-## Score live
-
-1. Press **Try live scoring**, then **Start**, and allow the camera and the motion sensor. The sensor tells the app which way is up.
-2. Point the phone at the field with at least three goals in view, held upright or sideways. There are no corners to mark.
-3. Walk around until all nine goals and four toggles have been seen.
-4. Press **Finish** to open the score sheet. Check what it asks about, and enter the autonomous bonus and the robots in the Midfield.
-
-The app keeps its own copy of the field, and the score always comes from that copy.
-
-- **It starts at 0 to 0, with everything marked as not seen yet.** Whatever is out of view, blocked or unclear keeps its last value.
-- **Nothing is added up.** Seeing a goal or toggle again replaces its value, so added pins, removed pins and turned toggles are all picked up.
-- **A change needs several looks that agree.** At 2 looks a second, a new pin takes about 2 seconds to show, and a removed one about 4. When a whole stack seems to be gone, the app keeps it and asks, because it's usually a robot in the way.
-- **Your corrections win.** Tap a part of the field to fix a goal or toggle. It stays that way until you tap **Look again**.
-- **When the app can't tell where it's looking,** it says so and changes nothing.
+- **It keeps its own copy of the field.** The copy starts at 0 to 0 and the score always comes from it. Whatever is out of view, blocked or unclear keeps its last value.
+- **Nothing is added up.** Seeing a goal or toggle again replaces its value, so new pins, removed pins and flipped toggles are all picked up.
+- **A change needs several looks that agree:** 4 for something new and 8 for something that is gone, at up to 4 looks a second. When a whole stack seems to be gone, the app keeps it and asks, because it's usually a robot in the way.
+- **Your corrections win.** Tap a part of the small field to fix a goal or toggle. It stays that way until you tap **Look again**.
+- **When it can't tell where it is,** it says so and changes nothing.
 
 Turn on **Practice or skills run** if black goals can be empty. In a match they always hold a pin, so the app ignores a look that says otherwise.
 
 ### What it can't do
 
 - See past robots, or count a stack whose top is outside the picture.
-- Work from a close-up of one goal. It needs about three in view to know where it is.
+- Work from a close-up of one goal. It needs about three to know where it is.
 - Tell an empty red or blue goal from one that holds a single pin of its color when it looks down on it steeply. It then asks you to look from farther away.
 - See whether a toggle is fully seated and clear of robots (SC4). It asks about every red and blue one after Finish.
-- Work with an ultra-wide or clip-on lens, or on a device without a motion sensor.
+- Know who won autonomous or which robots are in the Midfield. You enter those.
 
-## Score from photos
+## How it works
 
-- **Take or choose a photo** with all four corners of the field wall in it, then drag the four handles to the outside top corners.
-- **Check what it asks about.** Tabs with a yellow dot have something that was hard to read. Red and blue toggles always need a yes, for the same reason as above.
-- **Enter the rest yourself:** the autonomous bonus and the robots in the Midfield.
-- **Or count by hand** with − and +, with no photo at all.
+| Step | File |
+|---|---|
+| Up to 4 times a second, take a picture and hand it to a worker, so the screen never freezes | `js/live.js`, `js/live-worker.js` |
+| Work out where the phone is from the colors and spacing of the goals, with no AI model and no motion sensor | `js/core/finder.js` |
+| Read the strip of pixels above each goal, and match it against stacks that can really be built | `js/core/analyzer.js`, `js/core/decoder.js` |
+| Update the app's copy of the field when enough looks agree | `js/core/match.js` |
+| Score that copy with the rules in the Game Manual | `js/core/scoring.js` |
 
-## Good to know
-
-To put it on a phone's Home Screen, use Share, then **Add to Home Screen** on iPhone, or the browser menu on Android. Open it once with a connection and it works offline after that.
-
-The current match is saved in the browser until you start a new one. Safari may delete it if you don't open the site for a week.
-
-It needs Safari 16.4, Chrome or Edge 111, Firefox 114, or newer.
+There is nothing to build and nothing to install. It's plain JavaScript, and [Preact](https://preactjs.com) draws the screens.
 
 ## How well it reads
 
-A goal counts as right when its red, blue and yellow counts are all right. Compare each goal with the field before trusting a close score.
-
-### Live
-
-**It hasn't been tried on a real field with a real phone yet.** So far there are two kinds of tests:
+**It hasn't been tried on a real field with a real phone yet.** So far there are three kinds of tests. A goal counts as right when its red, blue and yellow counts are all right.
 
 | Test | Goals | Toggles |
 |---|---|---|
-| 12 simulated walks around the field, with robots driving and pins and toggles changing | 103 of 108 right, 5 wrong | 46 of 48 right, 2 not seen |
-| 12 frames from public match videos, turning a simulated phone across each one for 20 seconds | held sideways: 88 of 101 right, 8 wrong, 5 not seen. Upright: 90 right, 7 wrong, 4 not seen | not compared |
+| 6 simulated walks along the field wall, with robots driving and pins and toggles changing halfway | Upright: 52 of 54 right, 2 wrong. Sideways: 42 right, 4 wrong, 8 not seen | 48 of 48 right |
+| 10 frames from public match videos, turning a simulated phone across each one for 20 seconds | Upright: 77 of 87 right, 4 wrong, 6 not seen. Sideways: 74 right, 4 wrong, 9 not seen | 57 of 60 right, 3 not seen |
+| 12 frames from public match videos, shown on a simulated computer screen for 3 seconds | Sideways: 84 of 101 right, 2 wrong, 15 not seen. Upright: 81 right, 5 wrong, 15 not seen | not compared |
 
-Most mistakes on the real frames were a stack read as empty, or something behind a goal counted as part of its stack.
+"Not seen" is the safe kind of miss: the app says so and asks for another look. Held upright, the phone knew where it was in 83% of the looks on the walks and in 98% on the video frames.
 
-### Photos
+The simulated walks are computer drawings with estimated sizes, and real gyms are harder. The right answers for the video frames were read by eye from small pictures, so a few could be off. Compare each goal with the field before trusting a close score.
 
-| Test | Goals right | Wrong with no warning |
-|---|---|---|
-| 200 simulated matches, one photo each | 95% of those with a clear view | 11 of 1,800 |
-| The same, with a second photo from the opposite side | 99% of those with a clear view | 5 of 1,800 |
-| The same 12 real frames | 86 of 101 | 1 of 101 |
+Reading one picture gives the same answer as the StackScore iPhone app. The tests check that.
 
-On the real frames, ordinary lenses did better (33 of 35) than wide, curved ones (53 of 66). The right answers were read by eye from small pictures, so a few could be off. The simulated matches are computer drawings with estimated sizes, and real gyms are harder.
+## Publish it with GitHub Pages
 
-The reader is the same as in the StackScore iPhone app, which works from photos only. On 177 pictures, both gave identical answers for every goal and toggle.
+1. Put everything in this folder at the top level of a public GitHub repository, so `index.html` isn't inside another folder.
+2. In the repository, open **Settings**, then **Pages**.
+3. Under **Build and deployment**, set Source to **Deploy from a branch**, choose **main** and **/ (root)**, and press Save.
+4. After a minute or two the site is at `https://YOUR-NAME.github.io/REPOSITORY-NAME/`.
+
+The site keeps a copy of itself on each phone, so it opens without a connection. After a change, visitors get the new version the second time they open it.
+
+## Good to know
+
+- To put it on a phone's Home Screen, use Share, then **Add to Home Screen** on iPhone, or the browser menu on Android.
+- The current match is saved in the browser until you start a new one. Safari may delete it if you don't open the site for a week.
+- It needs Safari 16.4, Chrome or Edge 111, Firefox 114, or newer.
 
 ## Change it
 
@@ -88,21 +79,19 @@ The reader is the same as in the StackScore iPhone app, which works from photos 
 |---|---|
 | Points, after a manual update | `POINTS` in `js/core/scoring.js` |
 | How colors are told apart | `tint` in `js/core/colors.js` |
-| How many looks a change needs | `LOOKS` in `js/core/livemap.js`. Fewer looks means more mistakes, so try it on real video first |
+| How many looks a change needs | `LOOKS` in `js/core/match.js`. Fewer looks means more mistakes |
 | Screens and wording | `js/views` |
 | Colors and layout | `style.css` |
 
 If you add a file, also add it to the list at the top of `sw.js`, or the site won't work offline. The tests check this.
 
-To try it on a computer, run this in the folder and open http://localhost:8000. Opening `index.html` directly doesn't work.
+To try it on a computer with a webcam, run this in the folder and open http://localhost:8000. Opening `index.html` directly doesn't work, and phones only share the camera with `https` sites.
 
 ```
 python3 -m http.server
 ```
 
-Live scoring needs a phone, and phones only share the camera with `https` sites, so try that on the published site.
-
-With Node.js 22 or newer, `npm test` checks the rules, the score sheet, the photo reading and live scoring. There is nothing to install.
+With Node.js 22 or newer, `npm test` checks the rules, the reading, the live camera's logic and the saved match.
 
 ## Credits
 

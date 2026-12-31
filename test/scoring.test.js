@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { GOALS, GOAL_IDS, QUADRANTS, goalsIn, goalsLeftToRight, outward } from '../js/core/field.js';
-import { adding, canAddColor, countHalves, newState, removing, score, stackProblem } from '../js/core/scoring.js';
+import { newMatch, stateOf } from '../js/core/match.js';
+import { adding, canAddColor, countHalves, removing, score, stackProblem } from '../js/core/scoring.js';
 
 // The stack drawn next to rule SC5 in Game Manual v2.2, bottom to top.
 const manualStack = ['hidden', 'yellow', 'red', 'hidden', 'hidden', 'yellow', 'yellow', 'hidden', 'blue', 'hidden', 'red', 'hidden', 'red'];
 const build = (...visible) => visible.reduce((stack, half) => adding(half, stack), []);
-const match = (changes) => ({ ...newState(), ...changes });
+const match = (changes) => ({ ...stateOf(newMatch()), ...changes });
 const totals = (state) => [score(state, 'red').total, score(state, 'blue').total];
 
 test('the example in the manual, for each toggle color', () => {

@@ -1,20 +1,43 @@
-// One look through the live camera: find the field, read the goals and rollers, and say how much of
-// each goal is in the picture. The photo reader is used as it is.
-import { analyze, roomAbove } from './analyzer.js';
-import { RIM_CORNERS, sortCorners } from './camera.js';
+// One look through the camera: find the field, read what is on it, and say where in the picture it is.
+import { readField } from './analyzer.js';
+import { vec } from './camera.js';
+import { GOALS, GOAL_IDS, QUADRANTS, SIZE, outward } from './field.js';
 import { newTrack, track } from './finder.js';
 
-export { newTrack };
+/** quarter: how many quarter turns clockwise put the camera picture upright. lost: looks in a row without the field. */
+export const newLook = () => ({ track: newTrack(), quarter: 0, lost: 0 });
 
-/** Returns { state, reading }. reading is null when the phone doesn't know where it is, and then nothing may change. */
-export function takeLook(state, image, options) {
-  const { place, state: next } = track(state, image, options);
-  if (!place) return { state: next, reading: null };
-  // The reader wants the four wall corners. They can be far outside the picture, so work them out.
-  const corners = RIM_CORNERS.map((c) => place.camera.project(c));
-  if (corners.includes(null)) return { state: next, reading: null };
-  const result = analyze(image, corners, null, sortCorners(corners).indexOf(corners[0]));
-  if (!result) return { state: next, reading: null };
-  const goals = Object.fromEntries(Object.entries(result.goals).map(([id, goal]) => [id, { ...goal, room: roomAbove(id, image, result.camera) }]));
-  return { state: next, reading: { goals, toggles: result.toggles } };
+/** Returns { state, reading, marks }. reading and marks are null when the phone doesn't know where it is, and then nothing may change. */
+export function takeLook({ track: before, quarter, lost }, image) {
+  // A phone held sideways with its rotation locked sends pictures that lie on their side. While it's lost, try that now and then.
+  const side = lost % 4 === 3 ? [0, 1, 3].filter((q) => q !== quarter)[(lost >> 2) % 2] : quarter;
+  const picture = side ? turned(image, side) : image, { place, state: after } = track(before, picture);
+  if (!place) return { state: { track: after, quarter, lost: lost + 1 }, reading: null, marks: null };
+  return { state: { track: after, quarter: side, lost: 0 }, reading: readField(picture, place.camera), marks: { ...marksFor(place.camera, picture), quarter: side } };
+}
+
+/** The picture turned clockwise by one or three quarters. */
+function turned({ width: w, height: h, data }, quarter) {
+  const from = new Uint32Array(data.buffer, data.byteOffset, w * h), to = new Uint32Array(w * h);
+  for (let y = 0, i = 0; y < w; y++) for (let x = 0; x < h; x++, i++) to[i] = from[quarter === 1 ? (h - 1 - x) * w + y : x * w + w - 1 - y];
+  return { width: h, height: w, data: new Uint8ClampedArray(to.buffer) };
+}
+
+/**
+ * Where to draw, in pixels of the picture once it's upright.
+ * goals: the middle of each goal's rim, half its width, and how tall half a pin is there. toggles: both ends, just above it.
+ */
+function marksFor(camera, { width, height }) {
+  const inside = (p) => p !== null && p.x > 0 && p.y > 0 && p.x < width && p.y < height, goals = {}, toggles = {};
+  const right = camera.r1, across = Math.hypot(right.x, right.y);
+  for (const id of GOAL_IDS) {
+    const { x, y, height: rim } = GOALS[id], top = camera.project(vec(x, y, rim)), above = camera.project(vec(x, y, rim + SIZE.pinHalfHeight));
+    const side = camera.project(vec(x + (right.x / across) * 72, y + (right.y / across) * 72, rim));
+    if (inside(top) && above && side) goals[id] = { x: top.x, y: top.y, wide: Math.hypot(side.x - top.x, side.y - top.y), tall: Math.hypot(above.x - top.x, above.y - top.y) };
+  }
+  for (const q of QUADRANTS) {
+    const { x, y } = outward[q], at = SIZE.floorHalfWidth + 15, ends = [-1, 1].map((s) => camera.project(vec(x * at - y * s * SIZE.toggleHalfLength, y * at + x * s * SIZE.toggleHalfLength, 440)));
+    if (ends.every(inside)) toggles[q] = ends;
+  }
+  return { width, height, goals, toggles };
 }
