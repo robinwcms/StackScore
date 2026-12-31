@@ -1,142 +1,181 @@
+// Finds a made-up field (see scene.js) from all sides, with the phone held in every way, keeps up when it moves, and notices when it's wrong.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { gunzipSync } from 'node:zlib';
-import { readField } from '../js/core/analyzer.js';
 import { FieldCamera } from '../js/core/camera.js';
 import { GOALS } from '../js/core/field.js';
 import { findField, newTrack, track } from '../js/core/finder.js';
-import { newLook, takeLook } from '../js/core/livelook.js';
-import { addLook, newMatch, seenCount, stateOf } from '../js/core/match.js';
+import { newLook, robotMarks, takeLook } from '../js/core/livelook.js';
+import { addLook, newMatch, robotsSeen, seenCount, stateOf } from '../js/core/match.js';
+import { sharpen } from '../js/core/place.js';
 import { sameCount } from '../js/core/scoring.js';
+import { cameraAt, film, makeMatch } from './scene.js';
 
-const file = (name) => readFileSync(new URL(name, import.meta.url));
-const app = JSON.parse(file('picture.json')), pixels = gunzipSync(file('picture.rgba.gz')), { width: W, height: H } = app;
-const picture = () => ({ width: W, height: H, data: new Uint8ClampedArray(pixels) });
-const { r1, r2, r3, t, focal } = app.camera, real = new FieldCamera(r1, r2, r3, t, focal, { x: W / 2, y: H / 2 });
+const [W, H] = [800, 600], CENTER = { x: 0, y: 0, z: 100 }, ROBOTS = [[330, 330, 'red'], [-420, -150, 'blue'], [1100, 50, 'red'], [-150, -900, 'blue']];
+const match = makeMatch(1, { robots: ROBOTS });
 
+/** What a phone sees from somewhere, and where exactly it was. */
+function shot(eye, { aim = CENTER, size: [width, height] = [W, H], lens = 0.65, roll = 0, field = match } = {}) {
+  const camera = cameraAt(eye, aim, { width, height, lens, roll });
+  return { image: film(field, camera, width, height), camera };
+}
+/** Standing beside the field: in which direction from its middle, how far from the wall, and how high the phone is. */
+function beside(degrees, away = 1000, z = 1700) {
+  const a = (degrees * Math.PI) / 180, [x, y] = [Math.cos(a), Math.sin(a)], out = (1826 + away) / Math.max(Math.abs(x), Math.abs(y), 0.8);
+  return { x: x * out, y: y * out, z };
+}
 /** The most any goal in the picture is off by, as a share of the picture's longest side. */
 function worst(camera, found, { width, height }, x0 = 0) {
   const off = Object.values(GOALS).map(({ x, y }) => [camera.project({ x, y, z: 0 }), found.project({ x, y, z: 0 })])
     .filter(([a]) => a && a.x > x0 && a.y > 0 && a.x < width && a.y < height).map(([a, b]) => (b ? Math.hypot(a.x - b.x, a.y - b.y) : Infinity));
   return Math.max(...off) / Math.max(width, height);
 }
-const LIMIT = 0.025;
-
-/** What the same phone sees after turning toward one spot, zooming and leaning to one side. */
-function turned(aim, { zoom = 1, lean = 0, size: [w, h] = [W, H] } = {}) {
-  const from = picture(), out = { width: w, height: h, data: new Uint8ClampedArray(w * h * 4).fill(255) };
-  const rows = [r1, r2, r3], move = [t.x, t.y, t.z], unit = (v) => v.map((n) => n / Math.hypot(...v)), long = focal * zoom;
-  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], c = Math.cos(lean), s = Math.sin(lean);
-  const z = unit(rows.map((r, i) => r.x * aim.x + r.y * aim.y + move[i])), x0 = unit(cross(rows.map((r) => -r.z), z)), y0 = cross(z, x0);
-  const x = x0.map((v, i) => c * v + s * y0[i]), y = y0.map((v, i) => c * v - s * x0[i]);
-  for (let v = 0; v < h; v++) for (let u = 0; u < w; u++) {
-    const a = (u - w / 2) / long, b = (v - h / 2) / long, ray = [0, 1, 2].map((i) => x[i] * a + y[i] * b + z[i]);
-    const px = Math.round((focal * ray[0]) / ray[2] + W / 2), py = Math.round((focal * ray[1]) / ray[2] + H / 2), at = (v * w + u) * 4;
-    const inside = px >= 0 && py >= 0 && px < W && py < H;
-    for (let k = 0; k < 3; k++) out.data[at + k] = inside ? from.data[(py * W + px) * 4 + k] : 128;
-  }
-  const axes = [x, y, z].map((n) => rows.reduce((sum, r, i) => ({ x: sum.x + n[i] * r.x, y: sum.y + n[i] * r.y, z: sum.z + n[i] * r.z }), { x: 0, y: 0, z: 0 }));
-  const moved = [x, y, z].map((n) => n.reduce((sum, k, i) => sum + k * move[i], 0));
-  return { image: out, camera: new FieldCamera(...axes, { x: moved[0], y: moved[1], z: moved[2] }, long, { x: w / 2, y: h / 2 }) };
+const LIMIT = 0.016;
+/** What the live screen does with one picture that stays the same, until it's sure where the phone is. */
+function settle(image, looks = 8) {
+  let state = newTrack(), place = null;
+  for (let i = 0; i < looks && !place; i++) ({ place, state } = track(state, image));
+  return place;
 }
+const isFound = ({ image, camera }, place, where = '', x0 = 0) => {
+  assert.ok(place, `lost ${where}`);
+  const off = worst(camera, place.exact, image, x0);
+  assert.ok(off < LIMIT, `${where} off by ${off}`);
+};
 
-test('finds the field with nothing but the picture', () => {
-  const found = findField(picture());
-  assert.ok(found, 'should not be lost');
-  assert.ok(worst(real, found.camera, picture()) < LIMIT);
-  // Which side is red has to be right too, or every point goes to the wrong alliance.
-  assert.ok(Math.hypot(found.position.x - real.position.x, found.position.y - real.position.y) < 700);
-});
-
-for (const [name, aim, options] of [
-  ['the red part', { x: -900, y: 0 }, { zoom: 1.25 }], ['the blue part', { x: 900, y: 0 }, { zoom: 1.25 }], ['the far part', { x: 0, y: 900 }, { zoom: 1.25 }],
-  ['a phone held upright', { x: 0, y: 0 }, { size: [600, 800], zoom: 1.1 }], ['a phone leaning to one side', { x: 0, y: 0 }, { lean: 0.12 }],
-]) {
-  test(`finds it when it shows ${name}`, () => {
-    const { image, camera } = turned(aim, options), found = findField(image);
-    assert.ok(found, 'should not be lost');
-    assert.ok(worst(camera, found.camera, image) < LIMIT);
+for (const from of [0, 90, 180, 270]) {
+  test(`finds the field from ${['the blue side', 'the far side', 'the red side', 'the near side'][from / 90]}, and knows which side that is`, () => {
+    for (const more of [0, 30, 60]) { const view = shot(beside(from + more)); isFound(view, settle(view.image), `at ${from + more} degrees`); }
   });
 }
 
+test('one picture is enough next to the field', () => {
+  const view = shot(beside(250)), found = findField(view.image);
+  isFound(view, found);
+  assert.ok(Math.hypot(found.position.x - view.camera.position.x, found.position.y - view.camera.position.y) < 700);
+});
+
+for (const [name, eye, options] of [
+  ['a phone held upright', beside(200), { size: [H, W] }],
+  ['a phone leaning to one side', beside(100), { roll: 0.2 }],
+  ['a phone leaning far to the other side', beside(290), { roll: -0.45 }],
+  ['someone sitting next to the field', beside(330, 1100, 1150), {}],
+  ['the stands', beside(60, 4200, 3300), { lens: 0.9 }],
+  ['a camera above the field', { x: 500, y: -900, z: 4300 }, { aim: { x: 0, y: 0, z: 0 }, lens: 0.75 }],
+  ['a phone that shows only the red half', beside(270), { aim: { x: -900, y: 0, z: 100 }, lens: 0.8 }],
+]) {
+  test(`finds it from ${name}`, () => { const view = shot(eye, options); isFound(view, settle(view.image, 16)); });
+}
+
 test('still finds it when a third of the picture is covered', () => {
-  const image = picture(), cut = Math.round(W / 3);
-  for (let y = 0; y < H; y++) image.data.fill(128, y * W * 4, (y * W + cut) * 4);
-  const found = findField(image);
-  assert.ok(found, 'should not be lost');
-  assert.ok(worst(real, found.camera, image, cut + 25) < LIMIT);
+  const view = shot(beside(220)), cut = Math.round(W / 3);
+  for (let y = 0; y < H; y++) view.image.data.fill(128, y * W * 4, (y * W + cut) * 4);
+  isFound(view, settle(view.image), '', cut + 25);
 });
 
 test('finds it in a video on a computer screen', () => {
   // The match only fills the middle of what the phone sees, so its lens seems much wider than it is.
-  const share = 0.62, from = picture(), w = 1280, h = 720, scale = (h * share) / H, x0 = Math.round((w - W * scale) / 2), y0 = Math.round((h - H * scale) / 2);
+  const { image: from, camera } = shot(beside(280)), w = 1280, h = 720, scale = (h * 0.62) / H, x0 = Math.round((w - W * scale) / 2), y0 = Math.round((h - H * scale) / 2);
   const image = { width: w, height: h, data: new Uint8ClampedArray(w * h * 4).fill(24) };
   for (let y = 0; y < H * scale - 1; y++) for (let x = 0; x < W * scale - 1; x++) {
     const at = (Math.floor(y / scale) * W + Math.floor(x / scale)) * 4;
     image.data.set(from.data.subarray(at, at + 4), ((y + y0) * w + x + x0) * 4);
   }
-  let state = newTrack(), place = null;
-  for (let i = 0; i < 6 && !place; i++) ({ place, state } = track(state, image));
-  assert.ok(place, 'should not be lost');
-  assert.ok(worst(new FieldCamera(r1, r2, r3, t, focal * scale, { x: w / 2, y: h / 2 }), place.camera, image) < LIMIT);
+  isFound({ image, camera: new FieldCamera(camera.r1, camera.r2, camera.r3, camera.t, camera.focal * scale, { x: w / 2, y: h / 2 }) }, settle(image));
+});
+
+test('a practice field without white tape works too', () => {
+  const bare = makeMatch(1, { robots: ROBOTS, tape: false });
+  let state = newTrack(), place;
+  for (let i = 0; i < 6; i++) {
+    const view = shot(beside(200 + i * 3), { field: bare });
+    ({ place, state } = track(state, view.image));
+    isFound(view, place, `at look ${i}`);
+  }
+});
+
+test('gets the exact place from one that is a bit off', () => {
+  const { image, camera } = shot(beside(330)), start = camera.moved([120, -90, 60, 0.012, -0.01, 0.01, 0.02, 0]), { camera: exact } = sharpen(image, start);
+  assert.ok(worst(camera, start, image) > 0.016 && worst(camera, exact, image) < 0.008, `off by ${worst(camera, exact, image)}`);
+});
+
+test('only the red and blue goals tell a place from the one on the opposite side of the field', () => {
+  const { image, camera } = shot(beside(20)), here = sharpen(image, camera), there = sharpen(image, camera.across());
+  assert.ok(here.fits > here.twin + 2 && there.fits < there.twin - 2, JSON.stringify([here.fits, here.twin, there.fits, there.twin]));
+});
+
+test('reads nothing from a wrong place, and finds the right one again', () => {
+  const view = shot(beside(250)), quarterTurn = shot(beside(160)).camera;
+  for (const wrong of [view.camera.across(), quarterTurn]) {
+    const before = findField(view.image);
+    let state = { ...newTrack(), last: { ...before, camera: wrong, position: wrong.position }, home: wrong.position, lens: wrong.focal }, looks = 0, place = null;
+    while (!place && looks++ < 12) ({ place, state } = track(state, view.image));
+    isFound(view, place, `after ${looks} looks`);
+  }
 });
 
 test('says it is lost when there is no field', () => {
-  const image = picture();
-  image.data.fill(128);
+  const image = { width: W, height: H, data: new Uint8ClampedArray(W * H * 4).fill(128) };
   assert.equal(findField(image), null);
   assert.equal(takeLook(newLook(), image).reading, null);
 });
 
-test('follows a turning phone, and finds the field again after looking away', () => {
+test('follows a phone that turns and walks, and finds the field again after looking away', () => {
   let state = newTrack(), place;
-  const look = (image) => ({ place, state } = track(state, image)), away = picture();
-  away.data.fill(128);
+  const look = (image) => ({ place, state } = track(state, image)), nothing = { width: W, height: H, data: new Uint8ClampedArray(W * H * 4).fill(128) };
   for (let i = 0; i <= 10; i++) {
-    const { image, camera } = turned({ x: -500 + i * 100, y: 0 }, { zoom: 1.1 });
-    look(image);
-    if (i > 2) assert.ok(place && worst(camera, place.camera, image) < LIMIT, `look ${i}`);
+    const view = shot(beside(230 + i * 3), { aim: { x: -500 + i * 100, y: 0, z: 100 } });
+    look(view.image);
+    if (i > 2) isFound(view, place, `at look ${i}`);
   }
-  for (let i = 0; i < 4; i++) { look(away); assert.equal(place, null); }
-  look(picture());
-  assert.ok(place && worst(real, place.camera, picture()) < LIMIT);
+  for (let i = 0; i < 4; i++) { look(nothing); assert.equal(place, null); }
+  const view = shot(beside(265));
+  look(view.image);
+  isFound(view, place, 'after looking away');
 });
 
 test('live looks fill the match with what is on the field, and nothing is counted twice', () => {
-  let state = newLook(), match = newMatch(), reading;
-  const look = (times, now) => { for (let i = 0; i < times; i++) { ({ state, reading } = takeLook(state, picture())); if (reading) match = addLook(match, reading, now + i * 300); } };
-  look(8, 0);
-  const { goals } = readField(picture(), real);
-  for (const [id, spot] of Object.entries(match.goals)) if (spot.value) assert.ok(sameCount(spot.value, goals[id].halves), id);
-  assert.ok(seenCount(match) >= 12);
-  const before = JSON.stringify(stateOf(match));
-  look(12, 9000);
-  assert.equal(JSON.stringify(stateOf(match)), before);
+  let state = newLook(), live = newMatch(), reading;
+  const pictures = [250, 262].map((degrees) => shot(beside(degrees)).image);
+  const look = (times, now) => { for (let i = 0; i < times; i++) for (const image of pictures) { ({ state, reading } = takeLook(state, image)); if (reading) live = addLook(live, reading, now + i * 300); } };
+  look(6, 0);
+  for (const [id, { value, check }] of Object.entries(live.goals)) if (value && !check) assert.ok(sameCount(value, match.stacks[id]), id);
+  for (const [q, { value }] of Object.entries(live.toggles)) if (value) assert.equal(value, match.toggles[q], q);
+  assert.ok(seenCount(live) >= 12, `${seenCount(live)} seen`);
+  const before = JSON.stringify(stateOf(live));
+  look(6, 9000);
+  assert.equal(JSON.stringify(stateOf(live)), before);
 });
 
-for (const [name, lean, quarter] of [['left', -Math.PI / 2, 3], ['right', Math.PI / 2, 1]]) {
-  test(`a phone held sideways with its rotation locked works too, turned to the ${name}`, () => {
-    const { image } = turned({ x: 0, y: 0 }, { lean, size: [H, W] });
-    let state = newLook(), match = newMatch(), marks = null;
-    for (let i = 0; i < 14; i++) {
+for (const [name, degrees, quarter, looks] of [['on its left side', -90, 3, 14], ['on its right side', 90, 1, 14], ['halfway to its right side', 60, 1, 22], ['upside down', 180, 2, 18]]) {
+  test(`a phone held ${name} works too, with its rotation locked`, () => {
+    const { image } = shot(beside(250), { roll: (degrees * Math.PI) / 180, size: quarter === 2 ? [W, H] : [H, W] });
+    let state = newLook(), live = newMatch(), marks = null;
+    for (let i = 0; i < looks; i++) {
       const look = takeLook(state, image);
       ({ state } = look);
-      if (look.reading) { match = addLook(match, look.reading, i * 300); ({ marks } = look); }
+      if (look.reading) { live = addLook(live, look.reading, i * 300); ({ marks } = look); }
     }
     assert.ok(marks, 'should not be lost');
     assert.equal(marks.quarter, quarter);
     assert.deepEqual([marks.width, marks.height], [W, H]);
-    for (const [id, goal] of Object.entries(readField(picture(), real).goals)) if (match.goals[id].value) assert.ok(sameCount(match.goals[id].value, goal.halves), id);
-    assert.ok(seenCount(match) >= 11, `${seenCount(match)} seen`);
+    for (const [id, { value, check }] of Object.entries(live.goals)) if (value && !check) assert.ok(sameCount(value, match.stacks[id]), id);
+    assert.ok(seenCount(live) >= (degrees === 60 ? 9 : 11), `${seenCount(live)} seen`);
   });
 }
 
 test('says where to draw on the picture', () => {
-  let state = newLook(), marks;
-  for (let i = 0; i < 3; i++) ({ state, marks } = takeLook(state, picture()));
-  const { center } = marks.goals, rim = real.project({ x: 0, y: 0, z: GOALS.center.height });
-  assert.ok(Math.hypot(center.x - rim.x, center.y - rim.y) < W * LIMIT);
-  assert.equal(Object.keys(marks.goals).length, 9);
-  assert.ok(marks.goals.red2Neutral.tall > marks.goals.blue1Neutral.tall, 'nearer goals are drawn larger');
+  const { image, camera } = shot(beside(250));
+  let state = newLook(), live = newMatch(), look;
+  for (let i = 0; i < 5; i++) { look = takeLook(state, image); ({ state } = look); live = addLook(live, look.reading, i * 300); }
+  const { goals } = look.marks, rim = camera.project({ x: 0, y: 0, z: GOALS.center.height });
+  assert.ok(Math.hypot(goals.center.x - rim.x, goals.center.y - rim.y) < W * LIMIT);
+  assert.equal(Object.keys(goals).length, 9);
+  assert.ok(goals.red2Neutral.tall > goals.blue2Neutral.tall, 'nearer goals are drawn larger');
+  // The rings around the robots lie on the floor: wider than tall, and around where the robots stand.
+  const rings = robotMarks(live, look.reading.camera), seen = robotsSeen(live);
+  assert.ok(seen.length >= 3 && rings.length === seen.length);
+  rings.forEach((ring, i) => {
+    const at = camera.project({ x: seen[i].x, y: seen[i].y, z: 0 });
+    assert.ok(Math.hypot(ring.x - at.x, ring.y - at.y) < W * LIMIT && ring.wide > ring.tall);
+  });
 });

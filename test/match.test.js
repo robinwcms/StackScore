@@ -11,6 +11,19 @@ const show = (match, goals, toggles = {}, times = 10) => {
   for (let i = 0; i < times; i++) match = m.addLook(match, { goals, toggles }, i * 300);
   return match;
 };
+/** What the camera sees with robots standing at these places on a bare floor: [x, y, 'red' or 'blue' or null when it can't tell]. */
+const withRobots = (...places) => {
+  const busy = Float32Array.from({ length: 120 * 120 }, (_, cell) => {
+    const x = (cell % 120) * 30 - 1785, y = 1785 - Math.floor(cell / 120) * 30;
+    return places.some(([a, b]) => Math.abs(x - a) < 180 && Math.abs(y - b) < 180) ? 1 : 0;
+  });
+  const found = places.map(([x, y, side]) => ({ x, y, sure: 4, red: { red: 3, blue: -3 }[side] ?? 0 }));
+  return { found, floor: { busy, tint: new Uint8Array(120 * 120).fill(4) }, eye: { x: 0, y: -3000, z: 1700 } };
+};
+const showRobots = (match, robots, times = 12) => {
+  for (let i = 0; i < times; i++) match = m.addLook(match, { goals: {}, toggles: {}, robots }, i * 300);
+  return match;
+};
 const points = (match) => ['red', 'blue'].map((side) => score(m.stateOf(match), side).total);
 const TALL = ['yellow', 'hidden', 'red', 'hidden', 'red'];
 
@@ -104,10 +117,72 @@ test('switching from practice to a match looks again at black goals the camera c
   assert.deepEqual([real.goals.blue1Neutral.value, real.goals.red1Alliance.value], [TALL, []]);
 });
 
+test('a goal that was only ever hard to read counts, but a person should look at it', () => {
+  const hard = { red1Alliance: clear(TALL, { confidence: 0.55, note: 'Colors were hard to read' }) }, goal = (match) => { const { value, check } = match.goals.red1Alliance; return [value, check]; };
+  const match = show(m.newMatch(), hard);
+  assert.deepEqual(goal(match), [TALL, 'Hard to read from here']);
+  assert.deepEqual(points(match), [10, 0]);
+  assert.deepEqual(goal(show(match, { red1Alliance: clear(TALL) }, {}, 1)), [TALL, null], 'one clear look that agrees is enough');
+  assert.deepEqual(goal(show(show(m.newMatch(), { red1Alliance: clear(TALL) }), hard)), [TALL, null]);
+});
+
 test('something the camera has not seen for a while fades, but what a person entered does not', () => {
   const seen = show(m.newMatch(), { center: clear(['yellow']) }).goals.center, entered = m.setStack(m.newMatch(), ['yellow'], 'center').goals.center;
   assert.deepEqual([m.spotStatus(seen, 5000), m.spotStatus(seen, 60_000)], ['fresh', 'old']);
   assert.equal(m.spotStatus(entered, 60_000), 'fresh');
+});
+
+// Robots in the Midfield. Each one is worth 8, and the center goal's yellow pins go to the alliance with more of them (SC5, SC6).
+
+const YELLOWS = ['yellow', 'hidden', 'yellow']; // 20 points for whoever has more robots
+const [NEAR, OTHER, FAR] = [[250, 100], [-300, -100], [1200, -200]];
+
+test('the camera counts the robots in the Midfield, and the center goal follows at once', () => {
+  const field = m.setStack(m.newMatch(), YELLOWS, 'center'), one = withRobots([...NEAR, 'red'], [...FAR, 'blue']);
+  assert.deepEqual(points(showRobots(field, one, 4)), [0, 0], 'not after a few looks');
+  const match = showRobots(field, one);
+  assert.deepEqual([match.robots, points(match)], [{ red: 1, blue: 0 }, [28, 0]]);
+  // Then the blue one drives in too.
+  const both = showRobots(match, withRobots([...NEAR, 'red'], [...OTHER, 'blue']));
+  assert.deepEqual([both.robots, points(both)], [{ red: 1, blue: 1 }, [8, 8]]);
+});
+
+test('a robot that only drives through does not count', () => {
+  const inside = showRobots(m.newMatch(), withRobots([...NEAR, 'red']), 6), after = showRobots(inside, withRobots([...FAR, 'red']));
+  assert.deepEqual([inside.robots, after.robots], [{ red: 0, blue: 0 }, { red: 0, blue: 0 }]);
+});
+
+test('it knows where all four robots are, and which of them are in the Midfield', () => {
+  const places = [[...NEAR, 'red'], [...OTHER, 'blue'], [...FAR, 'blue'], [-900, 1000, 'red']], seen = m.robotsSeen(showRobots(m.newMatch(), withRobots(...places)));
+  for (const [x, y, side] of places) {
+    const robot = seen.find((r) => Math.hypot(r.x - x, r.y - y) < 50);
+    assert.deepEqual([robot?.side, robot?.inside], [side, Math.abs(x) + Math.abs(y) < 600]);
+  }
+});
+
+test('a count entered by hand changes the center goal at once, and the camera leaves it alone', () => {
+  const field = showRobots(m.setStack(m.newMatch(), YELLOWS, 'center'), withRobots([...NEAR, 'red'])), fixed = m.setRobots(field, 2, 'blue');
+  assert.deepEqual([points(field), points(fixed)], [[28, 0], [8, 36]]);
+  const later = showRobots(fixed, withRobots([...NEAR, 'red'], [...OTHER, 'red']));
+  assert.deepEqual(later.robots, { red: 2, blue: 2 }, 'the other alliance is still counted by the camera');
+  // The drawing shows what counts: two blue ones at fixed places.
+  assert.equal(m.robotsToDraw(later).filter((robot) => robot.side === 'blue' && robot.inside).length, 2);
+  // Tapping the chosen number again gives it back to the camera.
+  const again = m.countRobotsAgain(later, 'blue');
+  assert.deepEqual([again.robots, again.robotsEntered.blue], [{ red: 2, blue: 0 }, false]);
+});
+
+test("a robot whose alliance isn't clear doesn't count for anyone, but it is drawn", () => {
+  const match = showRobots(m.newMatch(), withRobots([...NEAR, null]));
+  assert.deepEqual(match.robots, { red: 0, blue: 0 });
+  assert.deepEqual(m.robotsToDraw(match).map(({ side, inside }) => [side, inside]), [[null, true]]);
+});
+
+test("the camera's count of the robots needs a yes from a person", () => {
+  const match = showRobots(m.newMatch(), withRobots([...NEAR, 'red'])), yes = m.approveZone(match, 'center');
+  assert.ok(m.zoneNeedsLook(match, 'center') && m.openItems(match).includes('midfield robots to check'));
+  assert.ok(!m.zoneNeedsLook(yes, 'center') && !m.openItems(yes).some((item) => item.includes('robots')));
+  assert.deepEqual([yes.robots, showRobots(yes, withRobots([...FAR, 'red'])).robots], [{ red: 1, blue: 0 }, { red: 1, blue: 0 }]);
 });
 
 // Changes by hand

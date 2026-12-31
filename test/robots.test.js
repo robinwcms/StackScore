@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { readField } from '../js/core/analyzer.js';
+import { alliancesOf, findRobots, followRobots, inMidfield, isSure } from '../js/core/robots.js';
+import { cameraAt, film, makeMatch } from './scene.js';
+
+const [width, height] = [960, 720];
+const around = (degrees) => { const a = (degrees * Math.PI) / 180; return { x: 3000 * Math.cos(a), y: 3000 * Math.sin(a), z: 1750 }; };
+const look = (match, eye) => {
+  const camera = cameraAt(eye, { x: 0, y: 0, z: 100 }, { width, height, lens: 0.65 });
+  return readField(film(match, camera, width, height), camera).robots;
+};
+
+test('walking around once shows where all four robots are, their alliances, and who is in the Midfield', () => {
+  const ROBOTS = [[330, 330, 'red'], [-420, -150, 'blue'], [1100, 50, 'red'], [-150, -900, 'blue']], match = makeMatch(1, { robots: ROBOTS });
+  let robots = [];
+  for (let degrees = 0; degrees < 360; degrees += 20) robots = followRobots(robots, look(match, around(degrees)));
+  const known = robots.filter(isSure), sides = alliancesOf(known);
+  assert.equal(known.length, 4);
+  for (const [x, y, side] of ROBOTS) {
+    const i = known.findIndex((robot) => Math.hypot(robot.x - x, robot.y - y) < 200);
+    assert.ok(i >= 0, `the robot at ${x}, ${y}`);
+    assert.equal(sides[i], side);
+    assert.equal(inMidfield(known[i]), inMidfield({ x, y }));
+  }
+});
+
+// One look from the near side: robots that were found, [x, y, how sure], on a floor that is bare except where they stand and where it can't be seen.
+const seen = (found, isHidden = () => false) => {
+  const busy = Float32Array.from({ length: 120 * 120 }, (_, cell) => {
+    const x = (cell % 120) * 30 - 1785, y = 1785 - Math.floor(cell / 120) * 30;
+    return isHidden(x, y) ? -1 : found.some(([a, b]) => Math.abs(x - a) < 180 && Math.abs(y - b) < 180) ? 1 : 0;
+  });
+  return { found: found.map(([x, y, sure]) => ({ x, y, sure, red: 3 })), floor: { busy, tint: new Uint8Array(120 * 120).fill(4) }, eye: { x: 0, y: -3000, z: 1700 } };
+};
+const follow = (robots, look, times) => { for (let i = 0; i < times; i++) robots = followRobots(robots, look); return robots; };
+const places = (robots) => robots.filter(isSure).map(({ x, y }) => [Math.round(x), Math.round(y)]);
+
+test('a parked robot stays where it is while something is in front of it', () => {
+  const parked = follow([], seen([[300, 400, 4]]), 10), behind = (x, y) => Math.abs(x - 300) < 260 && y > 0;
+  assert.deepEqual(places(parked), [[300, 400]]);
+  assert.deepEqual(places(follow(parked, seen([], behind), 20)), [[300, 400]]);
+  // A faint sign of something nearby isn't the robot.
+  assert.deepEqual(places(follow(parked, seen([[-100, 300, 1]], behind), 2)), [[300, 400]]);
+});
+
+test('a robot that drives away is followed, and there is still only one', () => {
+  let robots = follow([], seen([[300, 400, 4]]), 10);
+  for (let x = 300; x >= -900; x -= 300) robots = followRobots(robots, seen([[x, 400, 4]]));
+  assert.deepEqual(places(robots), [[-900, 400]]);
+});
+
+test('two robots are never in the same place, and there are never more than four', () => {
+  const robot = { proof: 14, red: 5, looks: 12, still: 12 }, twice = [{ ...robot, x: 300, y: 400 }, { ...robot, x: 420, y: 480, proof: 11 }];
+  assert.equal(followRobots(twice, seen([[300, 400, 4]])).length, 1);
+  const five = [[-1200, -900], [-600, 900], [0, -500], [700, 800], [1200, -300]].map(([x, y]) => [x, y, 4]);
+  assert.equal(places(follow([], seen(five), 10)).length, 4);
+});
+
+test('an empty field has no robots, only loose pins', () => {
+  let robots = [];
+  for (let degrees = 0; degrees < 360; degrees += 45) robots = followRobots(robots, look(makeMatch(4), around(degrees)));
+  assert.deepEqual(robots.filter(isSure), []);
+});

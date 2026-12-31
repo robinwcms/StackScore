@@ -8,8 +8,8 @@ const FILES = [
   './', 'style.css', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png',
   'js/main.js', 'js/model.js', 'js/storage.js', 'js/update.js', 'js/live.js', 'js/live-worker.js', 'js/vendor/preact-htm.js',
   'js/views/common.js', 'js/views/field.js', 'js/views/live.js', 'js/views/score.js', 'js/views/start.js',
-  'js/core/analyzer.js', 'js/core/camera.js', 'js/core/colors.js', 'js/core/decoder.js', 'js/core/field.js',
-  'js/core/finder.js', 'js/core/livelook.js', 'js/core/match.js', 'js/core/scoring.js',
+  'js/core/analyzer.js', 'js/core/behind.js', 'js/core/camera.js', 'js/core/colors.js', 'js/core/decoder.js', 'js/core/field.js',
+  'js/core/finder.js', 'js/core/livelook.js', 'js/core/match.js', 'js/core/place.js', 'js/core/robots.js', 'js/core/scoring.js',
 ];
 // Other GitHub Pages sites of the same account share this storage, so only touch our own.
 const PREFIX = 'stackscore-site-', COMPLETE = 'complete';

@@ -33,8 +33,8 @@ class Model {
   }
 
   /** The camera changes the match several times a second. That is shown at once, but saved once a second at most. */
-  showLook({ goals, toggles }) {
-    this.match = { ...this.match, goals, toggles };
+  showLook({ goals, toggles, robots, robotsNext, tracked }) {
+    this.match = { ...this.match, goals, toggles, robots, robotsNext, tracked };
     this.listener();
     this.savingSoon ??= setTimeout(() => this.save(), 1000);
   }

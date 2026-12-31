@@ -41,5 +41,19 @@ export function goalsLeftToRight(zone) {
 export const SIZE = {
   // Outside top corner of the perimeter wall, where the corner handles go. The portable wall is
   // 1834 and the metal wall 1816, so this sits between them.
-  rimHalfWidth: 1826, rimHeight: 292, floorHalfWidth: 1783, pinHalfHeight: 82.5, toggleHalfLength: 328,
+  rimHalfWidth: 1826, rimHeight: 292, floorHalfWidth: 1783, pinHalfHeight: 82.5,
+  // The middle of a toggle, how wide each of its three sides is, and how long it is.
+  toggleOut: 1804, toggleHeight: 325, toggleSide: 56, toggleHalfLength: 328,
 };
+
+/**
+ * A toggle is a bar with a red, a blue and a yellow side, lying on top of the wall. One side faces straight out of
+ * the field, one down into it, and one up into it. That last one is the toggle's color. On red's half of the field, red
+ * is on the outside when the toggle is yellow, and on blue's half blue is (Appendix A). So every color it can be set to
+ * comes with its own color on the outside, and that is all someone standing right behind it can see.
+ */
+export function toggleSides(quadrant, color) {
+  const own = quadrant.startsWith('red') ? 'red' : 'blue', other = own === 'red' ? 'blue' : 'red';
+  const outside = color === 'yellow' ? own : color === own ? other : 'yellow';
+  return { inside: color, outside, under: ['red', 'blue', 'yellow'].find((c) => c !== color && c !== outside) };
+}

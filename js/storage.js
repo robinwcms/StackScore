@@ -2,6 +2,7 @@
 //
 // Every GitHub Pages site of one account shares the same storage, so all names start with "stackscore".
 import { GOAL_IDS, QUADRANTS } from './core/field.js';
+import { newMatch } from './core/match.js';
 
 const MATCH = 'stackscore.live-match', VERSION = 1;
 
@@ -21,11 +22,14 @@ export function loadMatch() {
     const saved = JSON.parse(localStorage.getItem(MATCH)), { match } = saved ?? {};
     const complete = saved?.version === VERSION && match?.robots && match.winPoint && typeof match.autonomous === 'string' &&
       GOAL_IDS.every((id) => match.goals?.[id]) && QUADRANTS.every((q) => match.toggles?.[q]);
-    return complete ? { match, practice: !!saved.practice, screen: saved.screen, at: saved.at ?? 0 } : null;
+    return complete ? { match: upgraded(match), practice: !!saved.practice, screen: saved.screen, at: saved.at ?? 0 } : null;
   } catch {
     return null;
   }
 }
+
+/** Matches from before the camera followed robots only say whether both alliances' robots were entered. */
+const upgraded = (match) => (typeof match.robotsEntered === 'object' ? match : { ...newMatch(), ...match, robotsEntered: { red: !!match.robotsEntered, blue: !!match.robotsEntered } });
 
 /** Older versions of the app kept photos and corner positions. Nothing uses them any more, so free the space. */
 export function removeOldPhotos() {

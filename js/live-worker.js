@@ -1,5 +1,5 @@
 // Reads the live camera away from the page, one look at a time, and keeps the match up to date.
-import { newLook, takeLook } from './core/livelook.js';
+import { newLook, robotMarks, takeLook } from './core/livelook.js';
 import { addLook, newMatch } from './core/match.js';
 
 let state = newLook(), match = newMatch(), practice = false, changes = 0, canvas = null;
@@ -16,7 +16,10 @@ self.onmessage = ({ data }) => {
   try {
     const look = takeLook(state, context.getImageData(0, 0, width, height));
     ({ state, marks } = look);
-    if (look.reading) match = addLook(match, look.reading, at, practice);
+    if (look.reading) {
+      match = addLook(match, look.reading, at, practice);
+      marks.robots = robotMarks(match, look.reading.camera);
+    }
   } catch (error) {
     // One bad picture shouldn't end the match. Start looking for the field again.
     console.error(error);

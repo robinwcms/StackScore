@@ -2,6 +2,7 @@
 import { vec } from './camera.js';
 
 export const RED = 0, BLUE = 1, YELLOW = 2;
+export const TINT = { red: RED, blue: BLUE, yellow: YELLOW };
 export const DARK = 3;     // opaque cup, black goal
 export const PALE = 4;     // floor, wall, empty clear cup
 export const OUTSIDE = 5;  // not in the picture

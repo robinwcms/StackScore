@@ -7,9 +7,10 @@ import { StackGlyph } from './field.js';
 import { ScoreBoard } from './score.js';
 
 const TIPS = [
-  'Stand anywhere around the field and show at least three goals at once. Hold the phone upright, so the tops of the stacks are in the picture.',
+  'Stand on any side of the field and show at least three goals at once. Hold the phone any way you like, with the tops of the stacks in the picture.',
   'Move around until all nine goals and four toggles have been seen.',
   'When something changes, point the phone at it again. The score follows.',
+  'When time is up, show it the Midfield. It counts the parked robots, or you tap the numbers yourself. Press Finish before anyone picks up a robot.',
 ];
 
 export function Start() {

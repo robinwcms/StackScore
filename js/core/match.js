@@ -2,10 +2,11 @@
 // from here, never straight from the camera, so nothing is counted twice and whatever is out of view
 // keeps its last value. Every function returns a new match and leaves the old one alone.
 import { GOALS, GOAL_IDS, QUADRANTS, goalsIn, isQuadrant } from './field.js';
+import { alliancesOf, followRobots, inMidfield, isSure } from './robots.js';
 import { adding, canAddColor, removing, sameCount, stackOf, toggleOf } from './scoring.js';
 
-/** How many matching looks in a row it takes to believe something. Losing pins takes more, because a robot in the way looks the same. */
-export const LOOKS = { first: 4, more: 4, fewer: 8 };
+/** How many matching looks in a row it takes to believe something. Losing pins takes more, because a robot in the way looks the same. Robots drive through the Midfield all the time. */
+export const LOOKS = { first: 4, more: 4, fewer: 8, robots: 6 };
 /** How many looks to wait before saying what is in the way. */
 const PATIENCE = 8;
 
@@ -23,8 +24,11 @@ const blank = { value: null, seenAt: null, next: null, check: null, handling: 'u
 export const newMatch = () => ({
   goals: Object.fromEntries(GOAL_IDS.map((id) => [id, blank])),
   toggles: Object.fromEntries(QUADRANTS.map((q) => [q, blank])),
+  // How many robots are in the Midfield. The camera counts an alliance's robots until a person enters them.
   robots: { red: 0, blue: 0 },
-  robotsEntered: false,
+  robotsEntered: { red: false, blue: false },
+  robotsNext: null, // a different count that is being confirmed
+  tracked: [],      // where the camera has all the robots, see followRobots() in robots.js
   autonomous: 'notSet', // 'notSet' | 'red' | 'blue' | 'tie' | 'noBonus'
   // Autonomous Win Points count toward rankings, not toward the match score.
   winPoint: { red: false, blue: false },
@@ -46,17 +50,19 @@ export const cameraWasUsed = (match) => spotsOf(match).some((spot) => spot.seenA
 const pins = (halves) => halves.filter((h) => h !== 'hidden').length;
 // What the reader says, see readGoal() and readToggle() in analyzer.js.
 const BLOCKED = 'Something may be blocking this goal', NO_PINS = 'No pins found, but this goal starts with one', HARD = 'Colors were hard to read', OUTSIDE = 'Seen from outside the wall';
-const MAYBE_EMPTY = 'An empty goal looks the same from this high up';
+const MAYBE_EMPTY = 'An empty goal looks the same from here', BEHIND = 'Something behind it looks like part of its stack', STEEP = 'The top hides the rest from this high up';
+/** What a person hears about a goal that never had a clear look. */
+const UNSURE = 'Hard to read from here';
 
 /**
- * Adds one look. reading: { goals, toggles } from readField().
+ * Adds one look. reading: { goals, toggles, robots } from readField().
  * practice: black goals can be empty. In a match they always hold at least one pin (SG10).
  */
 export function addLook(match, reading, now, practice = false) {
   const goals = { ...match.goals }, toggles = { ...match.toggles };
   for (const id of GOAL_IDS) if (reading.goals[id]) goals[id] = lookAtGoal(goals[id], reading.goals[id], now, practice);
   for (const q of QUADRANTS) if (reading.toggles[q]) toggles[q] = lookAtToggle(toggles[q], reading.toggles[q], now);
-  return { ...match, goals, toggles };
+  return countRobots({ ...match, goals, toggles, tracked: reading.robots ? followRobots(match.tracked, reading.robots) : match.tracked });
 }
 
 /** Someone who points the phone at a goal and sees nothing happen should hear why. */
@@ -75,6 +81,8 @@ function lookAtGoal(spot, { halves, confidence, note, room }, now, practice) {
     return expected || byHand(spot) ? spot : { ...spot, check: 'Look at it from farther away' };
   }
   if (note === BLOCKED) return waitFor(spot, 'Something is in front of it');
+  if (note === BEHIND) return waitFor(spot, 'Something is right behind it. Move a bit to the side');
+  if (note === STEEP) return waitFor(spot, 'Look at it from farther away');
   // Unreadable says nothing about the goal. Keep what we had.
   if (confidence < 0.4 || !(note === null || note === HARD || (practice && note === NO_PINS))) return spot;
   const old = spot.value, fewer = old !== null && pins(halves) < pins(old);
@@ -83,7 +91,7 @@ function lookAtGoal(spot, { halves, confidence, note, room }, now, practice) {
   if (room < Math.max(halves.length + 3, fewer ? old.length + 1 : 0)) return waitFor(spot, 'Show the top of its stack');
   // A whole stack gone at once is far more often a robot in front of the goal.
   if (fewer && !halves.length && pins(old) > 1) return { ...spot, next: null, check: 'The stack seems to be gone' };
-  return settle(spot, halves, sameCount, old === null ? LOOKS.first : fewer ? LOOKS.fewer : LOOKS.more, now);
+  return settle(spot, halves, sameCount, old === null ? LOOKS.first : fewer ? LOOKS.fewer : LOOKS.more, now, note !== HARD);
 }
 
 function lookAtToggle(spot, { color, confidence, note }, now) {
@@ -91,13 +99,44 @@ function lookAtToggle(spot, { color, confidence, note }, now) {
   return settle(spot, color, (a, b) => a === b, spot.value === null ? LOOKS.first : LOOKS.more, now);
 }
 
-function settle(spot, value, same, needed, now) {
-  if (spot.value !== null && same(value, spot.value)) return { ...spot, seenAt: now, next: null, check: null };
+/** clear: false when this look was hard to read. Then a person should check the value, until a clear look agrees with it. */
+function settle(spot, value, same, needed, now, clear = true) {
+  if (spot.value !== null && same(value, spot.value)) return { ...spot, seenAt: now, next: null, check: clear || spot.check !== UNSURE ? null : UNSURE };
   // What a person entered stays. The app only says that it sees something else.
   if (byHand(spot)) return { ...spot, check: 'The camera shows something different' };
-  const times = spot.next && same(value, spot.next.value) ? spot.next.times + 1 : 1;
-  if (times < needed) return { ...spot, next: { value, times } };
-  return { ...blank, value, seenAt: now };
+  const before = spot.next && same(value, spot.next.value) ? spot.next : { times: 0, clear: false }, next = { value, times: before.times + 1, clear: clear || before.clear };
+  return next.times < needed ? { ...spot, next } : { ...blank, value, seenAt: now, check: next.clear ? null : UNSURE };
+}
+
+// Robots
+
+/** The robots the camera is sure about: { x, y, side, inside }. side is null when it can't tell their alliance, and inside means in the Midfield. */
+export function robotsSeen({ tracked }) {
+  const known = tracked.filter(isSure), sides = alliancesOf(known);
+  return known.map((robot, i) => ({ x: robot.x, y: robot.y, side: sides[i], inside: inMidfield(robot) }));
+}
+
+/** What the camera counts in the Midfield. What a person entered stays. */
+function robotCount(match) {
+  const seen = robotsSeen(match), count = (side) => (match.robotsEntered[side] ? match.robots[side] : seen.filter((robot) => robot.inside && robot.side === side).length);
+  return { red: count('red'), blue: count('blue') };
+}
+
+function countRobots(match) {
+  const now = robotCount(match), next = match.robotsNext, same = (count) => count?.red === now.red && count.blue === now.blue;
+  if (same(match.robots)) return next ? { ...match, robotsNext: null } : match;
+  const times = same(next) ? next.times + 1 : 1;
+  return times < LOOKS.robots ? { ...match, robotsNext: { ...now, times } } : { ...match, robots: now, robotsNext: null };
+}
+
+/** The robots as they are drawn: where the camera has them. An alliance's count that a person entered wins, so when it's different, its robots stand at fixed places. */
+export function robotsToDraw(match) {
+  const seen = robotsSeen(match), { robots, robotsEntered: entered } = match, drawn = seen.filter((robot) => robot.side !== null || !robot.inside || !(entered.red && entered.blue));
+  return ['red', 'blue'].reduce((all, side) => {
+    const parked = (robot) => robot.inside && robot.side === side;
+    if (!entered[side] || all.filter(parked).length === robots[side]) return all;
+    return [...all.filter((robot) => !parked(robot)), ...[110, -110].slice(0, robots[side]).map((y) => ({ x: side === 'red' ? -300 : 300, y, side, inside: true }))];
+  }, drawn);
 }
 
 /** 'unseen' | 'check' | 'old' | 'fresh', for how a spot is drawn while the camera is on. */
@@ -165,12 +204,17 @@ export const approveToggle = (match, quadrant) => approve(match, 'toggles', quad
 /** "Looks right": accepts everything in a zone. */
 export function approveZone(match, zone) {
   const next = goalsIn(zone).reduce((all, id) => approve(all, 'goals', id, []), match);
-  return isQuadrant(zone) ? approveToggle(next, zone) : next;
+  return isQuadrant(zone) ? approveToggle(next, zone) : { ...next, robotsEntered: { red: true, blue: true }, robotsNext: null };
 }
 
 export const setRobots = (match, count, alliance) => ({
-  ...match, robotsEntered: true, robots: { ...match.robots, [alliance]: Math.min(Math.max(count, 0), 2) },
+  ...match, robots: { ...match.robots, [alliance]: Math.min(Math.max(count, 0), 2) }, robotsEntered: { ...match.robotsEntered, [alliance]: true }, robotsNext: null,
 });
+/** Lets the camera count an alliance's robots again. */
+export function countRobotsAgain(match, alliance) {
+  const next = { ...match, robotsEntered: { ...match.robotsEntered, [alliance]: false }, robotsNext: null };
+  return { ...next, robots: robotCount(next) };
+}
 
 // What still needs a person
 
@@ -195,14 +239,18 @@ export function reasonToLook(match, kind, id) {
 
 export const goalsToCheck = (match) => GOAL_IDS.filter((id) => needsLook(match, match.goals[id]));
 export const togglesToCheck = (match) => QUADRANTS.filter((q) => needsLook(match, match.toggles[q]) || needsSeatCheck(match, q));
-export const zoneNeedsLook = (match, zone) => goalsToCheck(match).some((id) => GOALS[id].zone === zone) || togglesToCheck(match).includes(zone);
+/** The camera's count of the robots in the Midfield needs a yes from a person. */
+export const robotsToCheck = ({ tracked, robotsEntered: { red, blue } }) => tracked.length > 0 && !(red && blue);
+export const zoneNeedsLook = (match, zone) =>
+  goalsToCheck(match).some((id) => GOALS[id].zone === zone) || togglesToCheck(match).includes(zone) || (zone === 'center' && robotsToCheck(match));
 
 /** What still has to be answered before the score can be trusted, in plain words. */
 export function openItems(match) {
   const items = [], goals = goalsToCheck(match).length, toggles = togglesToCheck(match).length;
   if (goals) items.push(goals === 1 ? '1 goal to check' : `${goals} goals to check`);
   if (toggles) items.push(toggles === 1 ? '1 toggle to check' : `${toggles} toggles to check`);
-  if (!match.robotsEntered) items.push('midfield robots not entered');
+  if (robotsToCheck(match)) items.push('midfield robots to check');
+  else if (!match.robotsEntered.red || !match.robotsEntered.blue) items.push('midfield robots not entered');
   if (match.autonomous === 'notSet') items.push('autonomous bonus not set');
   return items;
 }

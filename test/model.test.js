@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
-import { addLook, addPin, newMatch, setToggle } from '../js/core/match.js';
+import { addLook, addPin, newMatch, setRobots, setToggle } from '../js/core/match.js';
 
 // Just enough of a browser for the model.
 const stored = new Map(), pages = [];
@@ -36,9 +36,15 @@ test('looks are saved at most once a second, and changes by hand at once', (t) =
 });
 
 test("a look doesn't undo what was entered by hand in the meantime", () => {
-  model.set({ match: { ...partly(), autonomous: 'red', robots: { red: 1, blue: 0 } } });
-  model.showLook(partly()); // the worker's copy knows nothing about these
-  assert.deepEqual([model.match.autonomous, model.match.robots.red, model.seen], ['red', 1, 3]);
+  model.set({ match: { ...partly(), autonomous: 'red' } });
+  model.showLook(partly()); // the worker's copy knows nothing about this
+  assert.deepEqual([model.match.autonomous, model.seen], ['red', 3]);
+});
+
+test("a look brings in the camera's count of the robots and where they are", () => {
+  const robot = { x: 100, y: 0, proof: 14, red: 40, looks: 12, still: 12 };
+  model.showLook({ ...newMatch(), robots: { red: 1, blue: 0 }, tracked: [robot] });
+  assert.deepEqual([model.match.robots, model.match.tracked], [{ red: 1, blue: 0 }, [robot]]);
 });
 
 test('a reload goes straight back to the camera, with the same score', () => {
@@ -73,6 +79,16 @@ test('a damaged match is left out, and so is one from before the app was only li
     stored.set('stackscore.live-match', JSON.stringify(bad));
     model.start();
     assert.deepEqual(model.match, newMatch());
+  }
+});
+
+test('a match from before the camera counted robots still opens, with what was entered', () => {
+  const { robotsNext, tracked, ...old } = setRobots(setRobots(partly(), 2, 'red'), 1, 'blue');
+  for (const entered of [true, false]) {
+    forget();
+    stored.set('stackscore.live-match', JSON.stringify({ version: 1, match: { ...old, robotsEntered: entered }, practice: false, screen: 'score', at: Date.now() }));
+    model.start();
+    assert.deepEqual([model.match.robots, model.match.robotsEntered, model.match.tracked], [{ red: 2, blue: 1 }, { red: entered, blue: entered }, []]);
   }
 });
 

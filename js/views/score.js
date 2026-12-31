@@ -3,7 +3,8 @@ import { useState } from '../vendor/preact-htm.js';
 import { GOALS, QUADRANTS, ZONES, goalsIn, goalsLeftToRight, isQuadrant, zoneName } from '../core/field.js';
 import { HALVES, countZone, score, stackOf, stackProblem, TALLEST, toggleOf, yellowOwner } from '../core/scoring.js';
 import {
-  addPin, approveToggle, approveZone, cameraWasUsed, canAdd, needsSeatCheck, openItems, reasonToLook, removePin, setRobots, setStack, setToggle, stateOf, zoneNeedsLook,
+  addPin, approveToggle, approveZone, cameraWasUsed, canAdd, countRobotsAgain, needsSeatCheck, openItems, reasonToLook, removePin, robotsToCheck, setRobots, setStack, setToggle,
+  stateOf, zoneNeedsLook,
 } from '../core/match.js';
 import { model } from '../model.js';
 import { BigButton, CheckNote, Confirm, Dialog, Icon, PieceMark, cx, halfLetter, halfName, html } from './common.js';
@@ -68,8 +69,9 @@ export function ScoreBoard({ state, hides = false, children }) {
     </div>`;
 }
 
-const Chip = ({ color, chosen, label, onClick, children }) => html`
-  <button type="button" class=${cx('chip', color, chosen && 'chosen')} aria-pressed=${String(chosen)} aria-label=${label} onClick=${onClick}>${children}</button>`;
+/** seen: the camera filled this in, and nobody has confirmed it. */
+const Chip = ({ color, chosen, seen = false, label, onClick, children }) => html`
+  <button type="button" class=${cx('chip', color, chosen && 'chosen', seen && 'seen')} aria-pressed=${String(chosen)} aria-label=${label} onClick=${onClick}>${children}</button>`;
 
 /** The autonomous bonus is decided at 0:15, so it's always entered by hand. */
 export function BonusChips() {
@@ -78,6 +80,26 @@ export function BonusChips() {
     <div><small>Autonomous bonus</small><div class="chips">${[['red', 'Red', 'red'], ['tie', 'Tie', 'gray'], ['blue', 'Blue', 'blue'], ['noBonus', 'None', 'gray']].map(([value, title, color]) => html`
       <${Chip} color=${color} chosen=${autonomous === value} label=${`Autonomous bonus, ${title}`}
         onClick=${() => model.set({ match: { ...model.match, autonomous: autonomous === value ? 'notSet' : value } })}>${title}<//>`)}</div></div>`;
+}
+
+/**
+ * Robots that end the match in the Midfield. Each one scores, and the side with more of them gets the center goal's yellow pins (SC5, SC6).
+ * The camera counts them until someone taps a number. Tapping it again lets the camera count.
+ */
+export function RobotChips({ change = (...edit) => model.edit(...edit) }) {
+  const { match } = model, { robots, robotsEntered, tracked } = match;
+  const chip = (side, count) => {
+    const now = robots[side] === count, entered = now && robotsEntered[side], seen = now && !entered && tracked.length > 0;
+    return html`
+      <${Chip} key=${count} color=${side} chosen=${entered} seen=${seen} label=${`${count} ${side}${seen ? ', counted by the camera' : ''}`}
+        onClick=${() => (entered ? change(countRobotsAgain, side) : change(setRobots, count, side))}>${seen && html`<${Icon} name="eye" />`}${count}<//>`;
+  };
+  return html`
+    <div class="parked">
+      <p><small>Robots parked in the Midfield</small><small class="muted">Center's yellow pins: ${yellowOwner(stateOf(match), 'center') ?? 'nobody'}</small></p>
+      <div>${['red', 'blue'].map((side) => html`
+        <div class="chips" role="group" aria-label=${`${halfName[side]} robots parked in the Midfield`}>${[0, 1, 2].map((count) => chip(side, count))}</div>`)}</div>
+    </div>`;
 }
 
 function WinPointChips() {
@@ -160,7 +182,7 @@ function Zone({ zone }) {
         ${['red', 'blue', 'yellow'].map((half) => html`
           <${Counter} key=${half} name=${`${halfName[half]} pins`} half=${half} value=${count[half]} canAdd=${canAdd(match, half, selected)}
             change=${(by) => model.edit(by > 0 ? addPin : removePin, half, selected)} />`)}
-        ${quadrant ? html`<${ToggleRow} quadrant=${zone} />` : html`<${Robots} />`}
+        ${quadrant ? html`<${ToggleRow} quadrant=${zone} />` : html`<section class="card"><${RobotChips} /></section>`}
         <p class="muted small">${helpFor(zone)}</p>
       </div>
       ${wasSeen && html`<div class="column"><${Stacks} zone=${zone} edit=${setEditing} /></div>`}
@@ -179,6 +201,7 @@ function notesFor(zone) {
   });
   // "Looks right" answers this too, so it has to be asked here as well.
   if (isQuadrant(zone) && notes.length && needsSeatCheck(match, zone)) notes.push("Toggle: make sure it's fully seated and not touching a robot.");
+  if (zone === 'center' && robotsToCheck(match)) notes.push(`Robots: the camera counted ${match.robots.red} red and ${match.robots.blue} blue in the Midfield.`);
   return notes;
 }
 
@@ -199,15 +222,6 @@ const Counter = ({ name, half, value, canAdd: more, change }) => html`
     <output aria-live="polite">${value}</output>
     <button type="button" aria-label=${`Add one to ${name}`} disabled=${!more} onClick=${() => change(1)}><${Icon} name="plus" /></button>
   </div>`;
-
-/** The camera doesn't know what a robot is, so these are always entered by hand. */
-export function Robots() {
-  const { robots, robotsEntered } = model.match;
-  return html`
-    ${['red', 'blue'].map((side) => html`<${Counter} key=${side} name=${`${halfName[side]} robots`} half=${side} value=${robots[side]} canAdd=${robots[side] < 2}
-      change=${(by) => model.edit(setRobots, robots[side] + by, side)} />`)}
-    ${!robotsEntered && html`<${BigButton} onClick=${() => model.edit(setRobots, 0, 'red')}>No robots in the Midfield<//>`}`;
-}
 
 export const ToggleChoices = ({ color, choose, children }) => html`
   <div class="toggle-choices" role="group" aria-label="Toggle">

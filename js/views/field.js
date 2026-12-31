@@ -1,7 +1,7 @@
 // Drawings of the field and its stacks.
 import { GOALS, GOAL_IDS, QUADRANTS, SIZE, ZONES, goalsIn, goalsLeftToRight, isQuadrant, outward, zoneName } from '../core/field.js';
 import { countZone, stackOf, toggleOf, yellowOwner } from '../core/scoring.js';
-import { stateOf, zoneNeedsLook } from '../core/match.js';
+import { robotsToDraw, stateOf, zoneNeedsLook } from '../core/match.js';
 import { Icon, cx, halfLetter, halfName, html, markShape } from './common.js';
 
 /** How many pin halves tall each goal is drawn, close to the real proportions. */
@@ -83,10 +83,10 @@ export function FieldMap({ match, open, status = null }) {
         <path class="station blue" d=${`M${MAP - MARGIN + 1.5} ${MARGIN - 3}V${MAP - MARGIN + 3}`} />
         ${QUADRANTS.map((q) => toggleShape(state, q, status?.(q)))}
         ${!status && QUADRANTS.map((q) => zoneLabel(state, q, zoneNeedsLook(match, q)))}
-        ${['red', 'blue'].map((side) => Array.from({ length: state.robots[side] }, (_, i) => {
-          const [x, y] = at(side === 'red' ? -300 : 300, i ? -110 : 110), size = 170 * PER_MM;
-          return html`<rect class=${cx('robot', side)} x=${x - size / 2} y=${y - size / 2} width=${size} height=${size} rx=${size * 0.22} />`;
-        }))}
+        ${robotsToDraw(match).map((robot) => {
+          const [x, y] = at(robot.x, robot.y), size = 230 * PER_MM;
+          return html`<rect class=${cx('robot', robot.side)} x=${x - size / 2} y=${y - size / 2} width=${size} height=${size} rx=${size * 0.22} />`;
+        })}
         ${GOAL_IDS.map((id) => mapGoal(state, id, status?.(id)))}
       </g>
     </svg>`;
@@ -130,7 +130,7 @@ function zoneLabel(state, zone, marked) {
 function describeZone(match, zone, status) {
   const state = stateOf(match), count = countZone(state, zone), quadrant = isQuadrant(zone);
   const looks = status ? [...goalsIn(zone), ...(quadrant ? [zone] : [])].map(status) : [], unseen = looks.filter((look) => look === 'unseen').length;
-  const rest = quadrant ? `${toggleOf(state, zone)} toggle` : `${state.robots.red} red robots, ${state.robots.blue} blue robots`;
+  const rest = quadrant ? `${toggleOf(state, zone)} toggle` : `robots: ${state.robots.red} red, ${state.robots.blue} blue`;
   const asks = status ? looks.includes('check') : zoneNeedsLook(match, zone);
   return `${zoneName[zone]}: ${count.red} red, ${count.blue} blue, ${count.yellow} yellow, ${rest}${unseen ? `, ${unseen} not seen yet` : ''}${asks ? ', needs a check' : ''}`;
 }

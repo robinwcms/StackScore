@@ -6,7 +6,7 @@ import { pixelsAreHidden, startLive } from '../live.js';
 import { model } from '../model.js';
 import { BigButton, Dialog, Icon, cx, html } from './common.js';
 import { FieldMap, StackGlyph, pins } from './field.js';
-import { BonusChips, Robots, SaveWarning, ScoreBoard, StackEditor, ToggleChoices } from './score.js';
+import { BonusChips, RobotChips, SaveWarning, ScoreBoard, StackEditor, ToggleChoices } from './score.js';
 
 const PROBLEMS = {
   NotAllowedError: "StackScore isn't allowed to use the camera. Allow it for this site in your browser's settings, then try again.",
@@ -92,6 +92,7 @@ export function Live() {
 
       <div class="live-panel">
         <${FieldMap} match=${match} open=${setZone} status=${(id) => spotStatus(spotIn(match, id), now)} />
+        <${RobotChips} change=${change} />
         <div class="live-side">
           <p><b>${seen} of 13</b> seen${practice ? ', practice run' : ''}<small class="muted">Tap the field to fix something</small></p>
           <${BonusChips} />
@@ -125,12 +126,14 @@ function isSteady(before, after) {
 }
 
 /** Draws what was counted next to every real stack, so the two can be compared level by level. A ring means it's still reading. */
-function Marks({ marks: { width, height, quarter, goals, toggles, steady }, match }) {
+function Marks({ marks: { width, height, quarter, goals, toggles, robots, steady }, match }) {
   const least = Math.max(width, height) / 110;
-  // The places are for the picture once it's upright. If the camera sends it lying on its side, the drawing has to lie down too.
-  const [shape, lie] = quarter ? [`0 0 ${height} ${width}`, quarter === 1 ? `matrix(0 -1 1 0 0 ${width})` : `matrix(0 1 -1 0 ${height} 0)`] : [`0 0 ${width} ${height}`, null];
+  // The places are for the picture once it's upright. If the camera sends it on its side or upside down, the drawing has to turn too.
+  const shape = quarter % 2 ? `0 0 ${height} ${width}` : `0 0 ${width} ${height}`;
+  const lie = [null, `matrix(0 -1 1 0 0 ${width})`, `matrix(-1 0 0 -1 ${width} ${height})`, `matrix(0 1 -1 0 ${height} 0)`][quarter];
   return html`
     <svg class=${cx('marks', steady && 'steady')} viewBox=${shape} preserveAspectRatio="xMidYMid slice" aria-hidden="true"><g transform=${lie}>
+      ${robots?.map(({ x, y, wide, tall, side }) => html`<ellipse class=${cx('robot-ring', side)} cx=${x} cy=${y} rx=${wide} ry=${tall} />`)}
       ${Object.entries(toggles).map(([q, [a, b]]) => match.toggles[q].value !== null && html`<path class=${cx('toggle-mark', match.toggles[q].value)} d=${`M${a.x} ${a.y}L${b.x} ${b.y}`} />`)}
       ${Object.entries(goals).map(([id, { x, y, wide, tall }]) => {
         const { value } = match.goals[id], unit = Math.max(tall, least);
@@ -172,6 +175,6 @@ function ZoneFixer({ zone, change, onClose }) {
         <section class="card">
           <${ToggleChoices} color=${match.toggles[zone].value} choose=${(color) => change(setToggle, color, zone)}>${about(match.toggles[zone])}<//>
           ${again('toggles', zone)}
-        </section>` : html`<${Robots} />`}
+        </section>` : html`<section class="card"><${RobotChips} change=${change} /></section>`}
     <//>`;
 }
