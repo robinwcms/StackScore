@@ -31,6 +31,13 @@ test('the corners can be marked in any order', () => {
   assert.deepEqual(sortCorners([c, a, d, b]), sortCorners([a, b, c, d]));
 });
 
+test('a stack cut off by the edge of the photo is marked, because there may be more of it', () => {
+  const top = 180, { width, height, data } = image;
+  const cut = analyze({ width, height: height - top, data: data.subarray(top * width * 4) }, app.corners.map((p) => ({ x: p.x, y: p.y - top })), app.focal);
+  assert.ok(cut.goals.blue1Neutral.halves.length < app.goals.blue1Neutral.halves.length);
+  assert.equal(cut.goals.blue1Neutral.note, 'Partly outside the photo');
+});
+
 test("corners that can't be a field are refused", () => {
   assert.equal(analyze(image, Array(4).fill({ x: 300, y: 200 })), null);
   assert.equal(analyze(image, [100, 200, 300, 400].map((x) => ({ x, y: 300 }))), null);

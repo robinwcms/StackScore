@@ -234,7 +234,8 @@ function readGoal(id, image, camera, reader) {
   }
 
   let note = null;
-  if (Math.min(...used.map((s) => s.seen)) < 0.5) {
+  // A stack that reaches the edge of the photo may go on past it.
+  if (Math.min(...used.map((s) => s.seen)) < 0.5 || roomAbove(id, image, camera) < halves.length + 1) {
     note = 'Partly outside the photo'; confidence = Math.min(confidence, 0.2);
   } else if (bodySeen < 0.25) {
     note = 'Something may be blocking this goal'; confidence = Math.min(confidence, 0.45);
@@ -248,6 +249,19 @@ function readGoal(id, image, camera, reader) {
   const shown = Math.max(top + half * (halves.length + 1), 420);
   const crop = bounds([[-150, 0], [150, 0], [-150, shown], [150, shown]].map(([u, z]) => column.point(u, z)), image, camera);
   return { halves, confidence, note, crop };
+}
+
+/** How many pin heights of clear picture there are above a goal's rim, or -1 when the goal isn't completely in the picture. */
+export function roomAbove(id, { width, height }, camera) {
+  const goal = GOALS[id], edge = Math.max(width, height) * 0.01;
+  const inside = (z) => {
+    const p = camera.project(vec(goal.x, goal.y, z));
+    return p !== null && p.x > edge && p.y > edge && p.x < width - edge && p.y < height - edge;
+  };
+  if (!inside(0) || !inside(goal.height)) return -1;
+  let room = 0;
+  while (room <= SLICES && inside(goal.height + SIZE.pinHalfHeight * (room + 1))) room += 1;
+  return room;
 }
 
 // Toggles
