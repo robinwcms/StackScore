@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
-import { analyze, analyzePhoto } from '../js/core/analyzer.js';
+import { MAYBE_EMPTY, analyze, analyzePhoto } from '../js/core/analyzer.js';
 import { sortCorners } from '../js/core/camera.js';
+import { applyPhoto, goalsToCheck, newCard } from '../js/core/card.js';
+import { GOALS, SIZE } from '../js/core/field.js';
 import { describeCorner, nudge } from '../js/core/nudge.js';
 import { countHalves } from '../js/core/scoring.js';
 import { focalLength35 } from '../js/exif.js';
@@ -37,6 +39,27 @@ test('a stack cut off by the edge of the photo is marked, because there may be m
   const cut = analyze({ width, height: height - top, data: data.subarray(top * width * 4) }, app.corners.map((p) => ({ x: p.x, y: p.y - top })), app.focal);
   assert.ok(cut.goals.blue1Neutral.halves.length < app.goals.blue1Neutral.halves.length);
   assert.equal(cut.goals.blue1Neutral.note, 'Partly outside the photo');
+});
+
+test('a goal with one pin of its own color, seen from above, may also be empty', () => {
+  const { camera } = analyze(image, app.corners, app.focal), photo = { ...image, data: image.data.slice() };
+  // Paints one pin on the goal, flat and facing the camera.
+  const paint = (id, color) => {
+    const { x, y, height } = GOALS[id], eye = camera.position, away = Math.hypot(eye.x - x, eye.y - y), dx = (eye.x - x) / away, dy = (eye.y - y) / away;
+    for (let z = height - 10; z < height + SIZE.pinHalfHeight; z += 2) {
+      for (let u = -22; u <= 22; u += 2) {
+        const p = camera.project({ x: x + dx * 22 - dy * u, y: y + dy * 22 + dx * u, z });
+        photo.data.set(color, (Math.floor(p.y) * image.width + Math.floor(p.x)) * 4);
+      }
+    }
+  };
+  paint('red2Alliance', [190, 35, 50]);   // 43 degrees down
+  paint('blue1Alliance', [20, 120, 190]); // just under 30
+  const result = analyze(photo, app.corners, app.focal), { red2Alliance, blue1Alliance } = result.goals;
+  assert.deepEqual([red2Alliance.halves, red2Alliance.note], [['red'], MAYBE_EMPTY]);
+  assert.deepEqual([blue1Alliance.halves, blue1Alliance.note], [['blue'], null]);
+  // Another photo from above would show the same, so it doesn't settle it.
+  assert.ok(goalsToCheck(applyPhoto(applyPhoto(newCard(), result, 0), result, 1)).includes('red2Alliance'));
 });
 
 test('a photo from a wide, curved lens is read as if it were straight', () => {

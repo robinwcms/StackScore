@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { MAYBE_EMPTY } from '../js/core/analyzer.js';
 import { applyPhoto, goalsToCheck, newCard } from '../js/core/card.js';
 import { addLook, forMatch, lookAgain, mapReading, mapState, newMap, seenCount, setSpot, spotStatus } from '../js/core/livemap.js';
 import { score } from '../js/core/scoring.js';
@@ -54,6 +55,17 @@ test('a blocked goal, a cut-off stack and a stack that vanishes all keep the old
   same(clear(['yellow'], { room: 3 }));
   same(clear([]));
   assert.equal(spotStatus(show(map, { red1Alliance: clear([]) }).goals.red1Alliance, 0), 'check');
+});
+
+test('a goal that may be empty changes nothing from close by, and says to look from farther away', () => {
+  const close = { red1Alliance: clear(['red'], { note: MAYBE_EMPTY, confidence: 0.35 }) }, asks = 'Look at it from farther away';
+  const goal = (map) => { const { value, check } = map.goals.red1Alliance; return [value, check]; };
+  assert.deepEqual(goal(show(newMap(), close)), [null, asks]);
+  assert.deepEqual(goal(show(show(newMap(), close), { red1Alliance: clear(['red']) })), [['red'], null]);
+  // It fits both of these, so there is nothing to ask.
+  for (const known of [[], ['red']]) assert.deepEqual(goal(show(show(newMap(), { red1Alliance: clear(known) }), close)), [known, null]);
+  assert.deepEqual(goal(show(show(newMap(), { red1Alliance: clear(TALL) }), close)), [TALL, asks]);
+  assert.deepEqual(goal(show(setSpot(newMap(), 'goals', 'red1Alliance', TALL, 0), close)), [TALL, null]);
 });
 
 test('a correction by hand is never overwritten', () => {

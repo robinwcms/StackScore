@@ -11,6 +11,7 @@ import { GOALS, GOAL_IDS, QUADRANTS, SIZE, outward } from './field.js';
 // How much a wide lens can curve the picture, from a little to a lot. See solveCamera().
 const LENSES = [-0.04, -0.08, -0.12, -0.16, -0.2, -0.24];
 const BLOCKED = 'Something may be blocking this goal';
+export const MAYBE_EMPTY = 'An empty goal looks the same from this high up';
 
 /**
  * Reads a photo like analyze(), and also corrects for wide, curved lenses like those of action cameras. They
@@ -148,6 +149,8 @@ function locate(id, image, camera, reader) {
   return best;
 }
 
+const STEEP = Math.tan(Math.PI / 6);  // looking down by more than 30 degrees
+
 function readGoal(id, image, camera, reader) {
   const goal = GOALS[id], column = makeColumn(id, camera, 22), half = SIZE.pinHalfHeight, top = goal.height;
   const anchor = locate(id, image, camera, reader), anchored = anchor.quality > 0.5;
@@ -268,6 +271,10 @@ function readGoal(id, image, camera, reader) {
   } else if (!halves.length && own === null) {
     // Every neutral goal starts with a pin in it, and those can't be removed (SG10).
     note = 'No pins found, but this goal starts with one'; confidence = Math.min(confidence, 0.4);
+  } else if (own !== null && halves.length === 1 && halves[0] === goal.kind && column.tilt > STEEP) {
+    // From above, the far rim of an empty goal is where the pin would be, and the height check can't tell them apart.
+    // Below 0.4, a second photo from above can't confirm it. One from farther away or lower down can.
+    note = MAYBE_EMPTY; confidence = Math.min(confidence, 0.35);
   } else if (confidence < 0.66) {
     note = 'Colors were hard to read';
   }

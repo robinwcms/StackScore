@@ -17,7 +17,9 @@ export const newMap = () => ({
 });
 
 const pins = (halves) => halves.filter((h) => h !== 'hidden').length;
+// What the reader says, see readGoal() and readToggle() in analyzer.js.
 const NO_PINS = 'No pins found, but this goal starts with one', HARD = 'Colors were hard to read', OUTSIDE = 'Seen from outside the wall';
+const MAYBE_EMPTY = 'An empty goal looks the same from this high up';
 
 /**
  * Adds one look. reading: { goals, toggles } from the reader. Each goal also needs `room`: how many
@@ -32,6 +34,11 @@ export function addLook(map, reading, now, practice = false) {
 }
 
 function lookAtGoal(spot, { halves, confidence, note, room }, now, practice) {
+  // Either empty or one pin of the goal's own color. That can't change anything, but whoever is waiting for this goal can do something about it.
+  if (note === MAYBE_EMPTY) {
+    const expected = spot.value !== null && (!spot.value.length || sameCount(halves, spot.value));
+    return expected || spot.handling === 'edited' ? spot : { ...spot, check: 'Look at it from farther away' };
+  }
   // Out of view, blocked or unreadable says nothing about the goal. Keep what we had.
   if (room < 0 || confidence < 0.4 || !(note === null || note === HARD || (practice && note === NO_PINS))) return spot;
   const old = spot.value, fewer = old !== null && pins(halves) < pins(old);

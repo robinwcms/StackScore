@@ -132,7 +132,7 @@ function statusLine(phase, missed, map) {
   const asks = [...GOAL_IDS, ...QUADRANTS].filter((id) => spotIn(map, id).check);
   if (asks.length) {
     const [id] = asks, reason = spotIn(map, id).check;
-    return `${GOALS[id] ? goalPlace(id) : `${zoneName[id]}, toggle`}: ${reason[0].toLowerCase()}${reason.slice(1)}. Tap it to fix it.`;
+    return `${GOALS[id] ? goalPlace(id) : `${zoneName[id]}, toggle`}: ${reason[0].toLowerCase()}${reason.slice(1)}.${spotIn(map, id).value === null ? '' : ' Tap it to fix it.'}`;
   }
   const unseen = ZONES.filter((zone) => [...goalsLeftToRight(zone), zone].some((id) => spotIn(map, id)?.value === null));
   return unseen.length ? `Still to see: ${unseen.map((zone) => zoneName[zone]).join(', ')}.` : 'Everything has been seen. Keep looking, or finish.';
