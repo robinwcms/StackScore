@@ -13,11 +13,13 @@ There is nothing to build. The files in this folder are the site.
 3. Under **Build and deployment**, set Source to **Deploy from a branch**, choose **main** and **/ (root)**, and press Save.
 4. After a minute or two the site is at `https://YOUR-NAME.github.io/REPOSITORY-NAME/`.
 
-After a change, visitors get the new version the second time they open the site. The first visit still shows the copy saved on their device, which is what lets it work without a connection.
+After a change, visitors get the new version within a few seconds of opening the site or coming back to it. It first shows the copy saved on their device, which is what lets it work without a connection. Then it loads the new version by itself, but never while someone is scoring or taking a photo.
 
 ## Score live
 
-1. Press **Try live scoring**, then **Start**, and allow the camera and the motion sensor. The sensor tells the app which way is up.
+This takes no photos. The camera stays on, and the score changes with what it sees.
+
+1. On a phone, press **Score live**, then **Start**, and allow the camera and the motion sensor. The sensor tells the app which way is up.
 2. Point the phone at the field with at least three goals in view, held upright or sideways. There are no corners to mark.
 3. Walk around until all nine goals and four toggles have been seen.
 4. Press **Finish** to open the score sheet. Check what it asks about, and enter the autonomous bonus and the robots in the Midfield.

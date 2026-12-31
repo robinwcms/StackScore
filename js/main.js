@@ -1,6 +1,7 @@
 import { render, useEffect, useReducer, useRef } from './vendor/preact-htm.js';
 import { model } from './model.js';
 import { startReader } from './photos.js';
+import { keepUpToDate, openNewVersion } from './update.js';
 import { BigButton, Dialog, html } from './views/common.js';
 import { Corners } from './views/corners.js';
 import { Home } from './views/home.js';
@@ -18,6 +19,7 @@ function App() {
     scrollTo(0, 0);
     // So a screen reader starts at the top of the new screen.
     page.current.querySelector('h1')?.focus({ preventScroll: true });
+    openNewVersion();
   }, [screen]);
   return html`
     <div ref=${page} class="page" inert=${!!working}>
@@ -39,6 +41,4 @@ model.start();
 const root = document.getElementById('app');
 root.textContent = '';
 render(html`<${App} />`, root);
-
-// Keeps a copy of the site, so it also opens in a gym without a connection.
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+keepUpToDate();
