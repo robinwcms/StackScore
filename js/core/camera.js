@@ -15,9 +15,9 @@ const W = SIZE.rimHalfWidth, H = SIZE.rimHeight;
 export const RIM_CORNERS = [vec(-W, -W, H), vec(W, -W, H), vec(W, W, H), vec(-W, W, H)];
 
 export class FieldCamera {
-  /** r1, r2 and r3 are the rows of the world-to-camera rotation. */
-  constructor(r1, r2, r3, t, focal, center) {
-    Object.assign(this, { r1, r2, r3, t, focal, center });
+  /** r1, r2 and r3 are the rows of the world-to-camera rotation. For curve, see straighten(). */
+  constructor(r1, r2, r3, t, focal, center, curve = 0) {
+    Object.assign(this, { r1, r2, r3, t, focal, center, curve });
   }
 
   get position() {
@@ -25,14 +25,15 @@ export class FieldCamera {
     return vec(-(r1.x * t.x + r2.x * t.y + r3.x * t.z), -(r1.y * t.x + r2.y * t.y + r3.y * t.z), -(r1.z * t.x + r2.z * t.y + r3.z * t.z));
   }
 
-  /** The place in the picture, or null for something behind the camera. */
+  /** The place in the picture, or null for something the camera can't see. */
   project(p) {
     const z = dot(this.r3, p) + this.t.z;
     if (!(z > 50)) return null;
-    return {
-      x: this.center.x + (this.focal * (dot(this.r1, p) + this.t.x)) / z,
-      y: this.center.y + (this.focal * (dot(this.r2, p) + this.t.y)) / z,
-    };
+    const x = (this.focal * (dot(this.r1, p) + this.t.x)) / z, y = (this.focal * (dot(this.r2, p) + this.t.y)) / z;
+    const bend = this.curve * (x * x + y * y);
+    // Past this point the formula folds back into the picture.
+    if (1 + 3 * bend <= 0) return null;
+    return { x: this.center.x + x * (1 + bend), y: this.center.y + y * (1 + bend) };
   }
 
   error(corners) {
@@ -57,7 +58,7 @@ export class FieldCamera {
     const { r1, r2, r3, t } = this;
     const a = rotate(vec(r1.x, r2.x, r3.x)), b = rotate(vec(r1.y, r2.y, r3.y)), c = rotate(vec(r1.z, r2.z, r3.z));
     return new FieldCamera(vec(a.x, b.x, c.x), vec(a.y, b.y, c.y), vec(a.z, b.z, c.z),
-      vec(t.x + d[3], t.y + d[4], t.z + d[5]), this.focal * Math.exp(d[6]), this.center);
+      vec(t.x + d[3], t.y + d[4], t.z + d[5]), this.focal * Math.exp(d[6]), this.center, this.curve);
   }
 }
 
@@ -69,13 +70,39 @@ export function sortCorners(corners) {
 }
 
 /**
- * corners: the four top corners of the field wall, in image pixels, field order.
- * focal35: the photo's 35 mm equivalent focal length, if the file has it.
+ * Where a corner would be if the lens didn't curve the picture, or null if this lens can't show anything there.
+ * A curved lens shows a point that belongs at distance r from the middle at r * (1 + curve * r * r).
  */
-export function solveCamera(corners, imageWidth, imageHeight, focal35) {
-  if (corners.length !== 4) return null;
+function straighten(p, center, curve) {
+  const x = p.x - center.x, y = p.y - center.y, shown = Math.sqrt(x * x + y * y);
+  let r = shown;
+  for (let i = 0; i < 20; i++) {
+    const slope = 1 + 3 * curve * r * r;
+    if (!(slope > 0.05)) return null;
+    r -= (r + curve * r * r * r - shown) / slope;
+  }
+  const s = shown > 0 ? r / shown : 1;
+  return { x: center.x + x * s, y: center.y + y * s };
+}
+
+/**
+ * marked: the four top corners of the field wall, in image pixels, field order.
+ * focal35: the photo's 35 mm equivalent focal length, if the file has it.
+ * lens: how much the lens curves the picture. With 0 not at all, and with -0.24 whatever belongs in the corners of the
+ * photo shows up 24% closer to the middle.
+ */
+export function solveCamera(marked, imageWidth, imageHeight, focal35, lens = 0) {
+  if (marked.length !== 4) return null;
   const center = { x: imageWidth / 2, y: imageHeight / 2 };
-  const diagonal = Math.sqrt(imageWidth * imageWidth + imageHeight * imageHeight);
+  const diagonal = Math.sqrt(imageWidth * imageWidth + imageHeight * imageHeight), curve = lens / (diagonal / 2) ** 2;
+  const corners = lens ? marked.map((p) => straighten(p, center, curve)) : marked;
+  if (corners.includes(null)) return null;
+  const camera = solveStraight(corners, center, diagonal, focal35);
+  if (camera) camera.curve = curve;
+  return camera;
+}
+
+function solveStraight(corners, center, diagonal, focal35) {
   const h = homography(RIM_CORNERS, corners.map((p) => ({ x: p.x - center.x, y: p.y - center.y })));
   if (!h) return null;
   const estimated = focalFromHomography(h) ?? diagonal * 0.75;

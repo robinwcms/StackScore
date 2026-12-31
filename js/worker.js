@@ -1,9 +1,9 @@
 // Reads photos away from the page, so the screen never freezes.
-import { analyze } from './core/analyzer.js';
+import { analyzePhoto } from './core/analyzer.js';
 
 self.onmessage = ({ data: { id, image, corners, focal35, turn } }) => {
   try {
-    self.postMessage({ id, analysis: forCard(analyze(image, corners, focal35, turn)) });
+    self.postMessage({ id, analysis: forCard(analyzePhoto(image, corners, focal35, turn)) });
   } catch (error) {
     self.postMessage({ id, failed: String(error) });
   }

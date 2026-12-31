@@ -8,18 +8,43 @@ import { BLUE, ColorReader, DARK, OUTSIDE, RED, YELLOW, colorOf, count, newSlice
 import { SLICES, decode } from './decoder.js';
 import { GOALS, GOAL_IDS, QUADRANTS, SIZE, outward } from './field.js';
 
+// How much a wide lens can curve the picture, from a little to a lot. See solveCamera().
+const LENSES = [-0.04, -0.08, -0.12, -0.16, -0.2, -0.24];
+const BLOCKED = 'Something may be blocking this goal';
+
+/**
+ * Reads a photo like analyze(), and also corrects for wide, curved lenses like those of action cameras. They
+ * move the goals away from where they are expected, so when three or more goals get a note, it reads the photo
+ * again as if it came from each of these lenses and keeps the clearest reading.
+ */
+export function analyzePhoto(image, corners, focal35 = null, turn = null) {
+  let best = analyze(image, corners, focal35, turn);
+  if (!best || Object.values(best.goals).filter((goal) => goal.note).length < 3) return best;
+  const clearness = ({ goals }) => Object.values(goals).reduce((sum, goal) => sum + goal.confidence / 2 + (goal.note === BLOCKED ? 0 : 1), 0);
+  // Most photos come from an ordinary lens, so a curved one has to be clearly better, by as much as one goal going from no idea to sure.
+  let most = clearness(best) + 0.5;
+  for (const lens of LENSES) {
+    const analysis = analyze(image, corners, focal35, turn, lens);
+    if (!analysis || clearness(analysis) <= most) continue;
+    best = analysis;
+    most = clearness(analysis);
+  }
+  return best;
+}
+
 /**
  * image: { width, height, data } like ImageData. corners: four points in pixels, in any order.
  * turn: 0 to 3 quarter turns to force which side is red, or null to work it out from the goals.
+ * lens: how much the lens curves the picture, see solveCamera().
  * Returns null when the corners can't belong to a field.
  */
-export function analyze(image, corners, focal35 = null, turn = null) {
+export function analyze(image, corners, focal35 = null, turn = null, lens = 0) {
   const sorted = sortCorners(corners);
   if (sorted.length !== 4) return null;
   let best = null, second = -Infinity;
   for (let t = 0; t < 4; t++) {
     if (turn !== null && turn !== t) continue;
-    const camera = solveCamera([0, 1, 2, 3].map((i) => sorted[(i + t) % 4]), image.width, image.height, focal35);
+    const camera = solveCamera([0, 1, 2, 3].map((i) => sorted[(i + t) % 4]), image.width, image.height, focal35, lens);
     if (!camera || !(camera.position.z > SIZE.rimHeight + 50)) continue;
     const reader = new ColorReader(image, camera), score = orientationScore(image, camera, reader);
     if (best && score <= best.score) {
@@ -39,6 +64,7 @@ export function analyze(image, corners, focal35 = null, turn = null) {
     // How clearly the red and blue goals showed which way round the field is.
     orientationConfidence: turn !== null ? 1 : Math.min(1, Math.max(0, gap)),
     orientation: best.turn,
+    lens,
   };
 }
 
@@ -238,7 +264,7 @@ function readGoal(id, image, camera, reader) {
   if (Math.min(...used.map((s) => s.seen)) < 0.5 || roomAbove(id, image, camera) < halves.length + 1) {
     note = 'Partly outside the photo'; confidence = Math.min(confidence, 0.2);
   } else if (bodySeen < 0.25) {
-    note = 'Something may be blocking this goal'; confidence = Math.min(confidence, 0.45);
+    note = BLOCKED; confidence = Math.min(confidence, 0.45);
   } else if (!halves.length && own === null) {
     // Every neutral goal starts with a pin in it, and those can't be removed (SG10).
     note = 'No pins found, but this goal starts with one'; confidence = Math.min(confidence, 0.4);

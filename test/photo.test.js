@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
-import { analyze } from '../js/core/analyzer.js';
+import { analyze, analyzePhoto } from '../js/core/analyzer.js';
 import { sortCorners } from '../js/core/camera.js';
 import { describeCorner, nudge } from '../js/core/nudge.js';
+import { countHalves } from '../js/core/scoring.js';
 import { focalLength35 } from '../js/exif.js';
 
 const file = (name) => readFileSync(new URL(name, import.meta.url));
@@ -36,6 +37,38 @@ test('a stack cut off by the edge of the photo is marked, because there may be m
   const cut = analyze({ width, height: height - top, data: data.subarray(top * width * 4) }, app.corners.map((p) => ({ x: p.x, y: p.y - top })), app.focal);
   assert.ok(cut.goals.blue1Neutral.halves.length < app.goals.blue1Neutral.halves.length);
   assert.equal(cut.goals.blue1Neutral.note, 'Partly outside the photo');
+});
+
+test('a photo from a wide, curved lens is read as if it were straight', () => {
+  // Bends the photo like such a lens does: what belongs at distance r from the middle shows up at r * (1 + lens * r * r).
+  const lens = -0.16, { width, height, data } = image, half = Math.hypot(width, height) / 2, bent = new Uint8ClampedArray(data.length);
+  const move = (p, to) => {
+    const x = p.x - width / 2, y = p.y - height / 2, r = Math.hypot(x, y) / half, s = to(r) / Math.max(r, 1e-9);
+    return { x: width / 2 + x * s, y: height / 2 + y * s };
+  };
+  const show = (r) => r * (1 + lens * r * r), belongs = (shown) => { let r = shown; for (let i = 0; i < 60; i++) r = shown / (1 + lens * r * r); return r; };
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const p = move({ x: x + 0.5, y: y + 0.5 }, belongs), at = (y * width + x) * 4;
+      if (p.x < 0 || p.y < 0 || p.x >= width || p.y >= height) continue;
+      const from = (Math.floor(p.y) * width + Math.floor(p.x)) * 4;
+      for (let k = 0; k < 4; k++) bent[at + k] = data[from + k];
+    }
+  }
+  const photo = { width, height, data: bent }, corners = app.corners.map((p) => move(p, show));
+  const pins = (goals) => Object.fromEntries(Object.entries(goals).map(([id, goal]) => [id, countHalves(goal.halves)]));
+  const result = analyzePhoto(photo, corners, app.focal);
+  assert.deepEqual(pins(result.goals), pins(app.goals));
+  assert.ok(Math.abs(result.lens - lens) < 0.05, `${result.lens}`);
+  // The pictures of the goals are cut out of the photo as it is.
+  const { crop } = result.goals.center, middle = move({ x: app.goals.center.crop.x + app.goals.center.crop.width / 2, y: app.goals.center.crop.y + app.goals.center.crop.height / 2 }, show);
+  assert.ok(Math.hypot(crop.x + crop.width / 2 - middle.x, crop.y + crop.height / 2 - middle.y) < 6);
+  assert.notDeepEqual(pins(analyze(photo, corners, app.focal).goals), pins(app.goals), 'it does need the correction');
+});
+
+test('an ordinary photo is read as an ordinary photo', () => {
+  const plain = analyze(image, app.corners, app.focal), result = analyzePhoto(image, app.corners, app.focal);
+  assert.deepEqual([result.lens, result.goals, result.toggles], [0, plain.goals, plain.toggles]);
 });
 
 test("corners that can't be a field are refused", () => {
