@@ -1,6 +1,6 @@
 import { useState } from '../vendor/preact-htm.js';
 import { model } from '../model.js';
-import { BigButton, Confirm, Icon, PhotoButtons, cx, html } from './common.js';
+import { BigButton, Confirm, Icon, PhotoButtons, cx, html, isHandheld } from './common.js';
 import { StackGlyph } from './field.js';
 
 const LIVE_TIPS = [
@@ -15,7 +15,7 @@ const PHOTO_TIPS = [
 ];
 
 export function Home() {
-  const [confirms, setConfirms] = useState(false);
+  const [confirms, setConfirms] = useState(false), handheld = isHandheld();
   return html`
     <main class="screen narrow">
       <header class="hero">
@@ -27,8 +27,9 @@ export function Home() {
       </header>
 
       <div class="stack-gap">
-        <${BigButton} icon="live" onClick=${() => model.go('live')}>${model.hasLive ? 'Continue live scoring' : 'Try live scoring'}<//>
-        <${PhotoButtons} />
+        <${BigButton} filled=${handheld} icon="live" onClick=${() => model.go('live')}
+          detail=${handheld ? 'Just point the camera. No photos.' : 'Open this page on your phone for this.'}>${model.hasLive ? 'Continue live scoring' : 'Score live'}<//>
+        <${PhotoButtons} filled=${!handheld} />
         <${BigButton} icon="plus" onClick=${() => (model.hasMatch || model.hasLive ? setConfirms(true) : model.startByHand())}>Score by hand<//>
         ${model.hasMatch && html`<button type="button" class="link" onClick=${() => model.go('score')}>Back to the last match</button>`}
       </div>

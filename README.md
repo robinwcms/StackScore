@@ -104,7 +104,7 @@ python3 -m http.server
 
 Live scoring needs a phone, and phones only share the camera with `https` sites, so try that on the published site.
 
-With Node.js 22 or newer, `npm test` checks the rules, the score sheet, the photo reading and live scoring. There is nothing to install.
+With Node.js 22 or newer, `npm test` checks the rules, the score sheet, the photo reading, live scoring, and that visitors get new versions. There is nothing to install.
 
 ## Credits
 

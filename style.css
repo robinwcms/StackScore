@@ -48,6 +48,7 @@ h1:focus { outline: none; }
 .notice .icon, .zone-title .icon { color: var(--yellow-text); }
 .big-button { display: flex; align-items: center; justify-content: center; gap: .6em; width: 100%; min-height: 54px; padding: 8px 14px; font-weight: 600; border-radius: 12px; background: var(--raised); }
 .big-button.filled { background: var(--yellow); color: #000; }
+.big-button small { display: block; font-weight: 400; }
 .link { display: inline-flex; align-items: center; justify-content: center; gap: .3em; min-height: 44px; padding: 0 6px; color: var(--blue-text); }
 .check-note { display: flex; gap: .5em; font-size: .85rem; font-weight: 600; color: var(--yellow-text); }
 .bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

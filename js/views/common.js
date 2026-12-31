@@ -39,8 +39,11 @@ export const markShape = (half, props) => {
 export const PieceMark = ({ half, filled = true, big = false }) => html`
   <svg class=${cx('mark', big && 'mark-big', half, !filled && 'hollow')} viewBox="-1.5 -1.5 19 19" aria-hidden="true">${markShape(half)}</svg>`;
 
-export const BigButton = ({ filled = false, icon, children, ...props }) => html`
-  <button type="button" class=${cx('big-button', filled && 'filled')} ...${props}>${icon && html`<${Icon} name=${icon} />`}<span>${children}</span></button>`;
+export const BigButton = ({ filled = false, icon, detail, children, ...props }) => html`
+  <button type="button" class=${cx('big-button', filled && 'filled')} ...${props}>${icon && html`<${Icon} name=${icon} />`}<span>${children}${detail && html`<small>${detail}</small>`}</span></button>`;
+
+/** A phone or a tablet, which has a camera to point at the field. */
+export const isHandheld = () => matchMedia('(any-pointer: coarse)').matches;
 
 export const CheckNote = ({ children }) => html`<p class="check-note"><${Icon} name="eye" /><span>${children}</span></p>`;
 
@@ -68,8 +71,8 @@ export function cropFor(info) {
 }
 
 /** "Take a photo" and "Choose a photo", used for the first photo and for extra angles. */
-export function PhotoButtons({ addsAngle = false }) {
-  const camera = useRef(), library = useRef();
+export function PhotoButtons({ addsAngle = false, filled = !addsAngle }) {
+  const camera = useRef(), library = useRef(), hasCamera = isHandheld();
   // Extra photos of the same match are called angles. The first one is just a photo.
   const isAngle = addsAngle && model.card.photoCount > 0;
   const chosen = (event) => {
@@ -77,11 +80,10 @@ export function PhotoButtons({ addsAngle = false }) {
     event.target.value = '';   // so the same photo can be chosen again
     if (file) model.open(file, addsAngle);
   };
-  const hasCamera = matchMedia('(any-pointer: coarse)').matches;
   return html`
     <div class="stack-gap">
-      ${hasCamera && html`<${BigButton} filled=${!addsAngle} icon="camera" onClick=${() => camera.current.click()}>${isAngle ? 'Take another angle' : 'Take a photo'}<//>`}
-      <${BigButton} filled=${!addsAngle && !hasCamera} icon="picture" onClick=${() => library.current.click()}>${isAngle ? 'Choose another angle' : 'Choose a photo'}<//>
+      ${hasCamera && html`<${BigButton} filled=${filled} icon="camera" onClick=${() => camera.current.click()}>${isAngle ? 'Take another angle' : 'Take a photo'}<//>`}
+      <${BigButton} filled=${filled && !hasCamera} icon="picture" onClick=${() => library.current.click()}>${isAngle ? 'Choose another angle' : 'Choose a photo'}<//>
       <input ref=${camera} type="file" accept="image/*" capture="environment" hidden onChange=${chosen} data-input="camera" />
       <input ref=${library} type="file" accept="image/*" hidden onChange=${chosen} data-input="library" />
     </div>`;
