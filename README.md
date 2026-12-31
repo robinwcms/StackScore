@@ -67,7 +67,7 @@ A goal counts as right when its red, blue and yellow counts are all right. Compa
 
 | Test | Goals | Toggles |
 |---|---|---|
-| 12 simulated walks around the field, with robots driving and pins and toggles changing | 103 of 108 right, 5 wrong | 46 of 48 right, 2 not seen |
+| 12 simulated walks around the field, with robots driving and pins and toggles changing | 106 of 108 right, 2 wrong | 46 of 48 right, 2 not seen |
 | 12 frames from public match videos, turning a simulated phone across each one for 20 seconds | held sideways: 88 of 101 right, 8 wrong, 5 not seen. Upright: 90 right, 7 wrong, 4 not seen | not compared |
 
 Most mistakes on the real frames were a stack read as empty, or something behind a goal counted as part of its stack.
@@ -82,7 +82,7 @@ Most mistakes on the real frames were a stack read as empty, or something behind
 
 On the real frames, ordinary lenses did better (33 of 35) than wide, curved ones (53 of 66). The right answers were read by eye from small pictures, so a few could be off. The simulated matches are computer drawings with estimated sizes, and real gyms are harder.
 
-The reader is the same as in the StackScore iPhone app, which works from photos only. On 177 pictures, both gave identical answers for every goal and toggle.
+The StackScore iPhone app reads the same way, live and from photos. On 177 photos and 816 live looks, both gave identical answers for every goal and toggle.
 
 ## Change it
 
