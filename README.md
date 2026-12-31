@@ -56,7 +56,7 @@ There is nothing to build and nothing to install. It's plain JavaScript, and [Pr
 
 The simulated walks are computer drawings with estimated sizes, and real gyms are harder. The right answers for the video frames were read by eye from small pictures, so a few could be off. Compare each goal with the field before trusting a close score.
 
-Reading one picture gives the same answer as the StackScore iPhone app. The tests check that.
+On the picture the tests use, every goal and toggle is read exactly as the StackScore iPhone app reads it.
 
 ## Publish it with GitHub Pages
 
@@ -65,7 +65,7 @@ Reading one picture gives the same answer as the StackScore iPhone app. The test
 3. Under **Build and deployment**, set Source to **Deploy from a branch**, choose **main** and **/ (root)**, and press Save.
 4. After a minute or two the site is at `https://YOUR-NAME.github.io/REPOSITORY-NAME/`.
 
-The site keeps a copy of itself on each phone, so it opens without a connection. After a change, visitors get the new version the second time they open it.
+The site keeps a copy of itself on each phone, so it opens without a connection. After a change, visitors get the new version within a few seconds of opening it or coming back to it, but never while someone is scoring.
 
 ## Good to know
 
@@ -91,7 +91,7 @@ To try it on a computer with a webcam, run this in the folder and open http://lo
 python3 -m http.server
 ```
 
-With Node.js 22 or newer, `npm test` checks the rules, the reading, the live camera's logic and the saved match.
+With Node.js 22 or newer, `npm test` checks the rules, the reading, the live camera's logic, the saved match, and that visitors get new versions.
 
 ## Credits
 
