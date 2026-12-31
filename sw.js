@@ -6,6 +6,7 @@
 const FILES = [
   './', 'style.css', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png',
   'js/main.js', 'js/model.js', 'js/photos.js', 'js/exif.js', 'js/storage.js', 'js/worker.js', 'js/vendor/preact-htm.js',
+  'js/live.js', 'js/live-worker.js', 'js/core/finder.js', 'js/core/livelook.js', 'js/core/livemap.js',
   'js/views/common.js', 'js/views/corners.js', 'js/views/field.js', 'js/views/home.js', 'js/views/score.js',
   'js/core/analyzer.js', 'js/core/camera.js', 'js/core/card.js', 'js/core/colors.js', 'js/core/decoder.js',
   'js/core/field.js', 'js/core/nudge.js', 'js/core/scoring.js',
