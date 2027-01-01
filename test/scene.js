@@ -3,7 +3,7 @@
 import { FieldCamera, add, dot, length, times, vec } from '../js/core/camera.js';
 import { GOALS, GOAL_IDS, QUADRANTS, outward } from '../js/core/field.js';
 
-const PAINT = { red: [205, 32, 48], blue: [25, 130, 210], yellow: [238, 205, 45], hidden: [70, 73, 80], black: [28, 28, 30], clear: [205, 205, 205], white: [222, 222, 222] };
+const PAINT = { red: [205, 32, 48], blue: [25, 130, 210], yellow: [238, 205, 45], hidden: [70, 73, 80], black: [28, 28, 30], clear: [205, 205, 205], white: [222, 222, 222], washed: [226, 222, 196], dim: [150, 151, 154] };
 /** The side of a toggle that faces out of the field when one color faces up and into it, from Appendix A of the manual. */
 export const FACES_OUT = { red: { yellow: 'red', red: 'blue', blue: 'yellow' }, blue: { yellow: 'blue', blue: 'red', red: 'yellow' } };
 export const sideOf = (quadrant) => (quadrant.startsWith('red') ? 'red' : 'blue');
@@ -40,10 +40,13 @@ function stackOn(kind, r) {
 
 /**
  * robots: where they stand, as [x, y, alliance]. cups: standing on the floor with a pin in them, as [x, y, color].
- * stacks and toggles replace the ones that were rolled. A half that is null in a stack leaves a gap. tape: false for a practice field without lines.
+ * stacks and toggles replace the ones that were rolled. A half that is null in a stack leaves a gap, 'washed' is one that daylight has made nearly
+ * white, and 'dim' is something only a little darker than the floor. tape: false for a practice field without lines.
+ * room: the color of the floor around the field. shade: how bright the field itself is, 1 is normal.
+ * people: who else is there, as [x, y, color of the shirt]. screens: where a screen on a thin stand is, seen from behind. glare: bright lamps make the clear halves of cups milky, and the gray ones nearly as bright as the floor.
  */
-export function makeMatch(seed, { robots = [], stacks = {}, toggles = {}, cups = [], tape = true } = {}) {
-  const r = dice(seed), match = { tape, robots: robots.map(([x, y, side], i) => makeRobot(dice(seed * 31 + i), x, y, side)), cups, loose: [], people: [] };
+export function makeMatch(seed, { robots = [], stacks = {}, toggles = {}, cups = [], people = [], screens = [], tape = true, glare = false, room = [80, 68, 64], shade = 1 } = {}) {
+  const r = dice(seed), match = { tape, glare, room, shade, robots: robots.map(([x, y, side], i) => makeRobot(dice(seed * 31 + i), x, y, side)), cups, loose: [], people: [], screens };
   match.stacks = Object.fromEntries(GOAL_IDS.map((id) => [id, stacks[id] ?? stackOn(GOALS[id].kind, r)]));
   match.toggles = Object.fromEntries(QUADRANTS.map((q) => [q, toggles[q] ?? r.pick(['red', 'blue', 'yellow'])]));
   const taken = (x, y) => GOAL_IDS.some((id) => Math.hypot(GOALS[id].x - x, GOALS[id].y - y) < 170) || match.robots.some((b) => Math.hypot(b.x - x, b.y - y) < 340);
@@ -55,6 +58,7 @@ export function makeMatch(seed, { robots = [], stacks = {}, toggles = {}, cups =
     const a = r.between(0, 6.28), out = r.between(2300, 4200) / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a)));
     match.people.push({ x: out * Math.cos(a), y: out * Math.sin(a), turn: a, shirt: [r.between(20, 220), r.between(20, 220), r.between(20, 220)] });
   }
+  for (const [x, y, shirt] of people) match.people.push({ x, y, turn: Math.atan2(y, x), shirt: PAINT[shirt] });
   match.light = { exposure: r.between(0.75, 1.1), tint: [r.between(0.92, 1.1), 1, r.between(0.88, 1.08)], from: unit(vec(0.3, -0.2, 1)) };
   return match;
 }
@@ -93,6 +97,7 @@ export function film(match, camera, width, height) {
   const color = new Float32Array(width * height * 3), near = new Float32Array(width * height); // near: 1 / distance
   const ray = (x, y) => { const a = (x - center.x) / focal, b = (y - center.y) / focal; return vec(r3.x + r1.x * a + r2.x * b, r3.y + r1.y * a + r2.y * b, r3.z + r1.z * a + r2.z * b); };
   const later = []; // what light shines through is drawn last, from far to near
+  const [cupGray, milky] = match.glare ? [[104, 106, 110], 0.6] : [PAINT.hidden, 0.18];
 
   /** One flat piece with straight edges. cover: how little of what is behind it shows. */
   const face = (points, paint, cover = 1) => {
@@ -146,6 +151,7 @@ export function film(match, camera, width, height) {
   drawRoom(match, { width, height, eye, ray, color, near });
   // Nobody stands right in front of the phone.
   for (const { x, y, turn, shirt } of match.people.filter((p) => Math.hypot(p.x - eye.x, p.y - eye.y) > 2000)) { box(x, y, turn, 80, 150, 0, 800, [40, 42, 58]); box(x, y, turn, 105, 190, 800, 1400, shirt); box(x, y, turn, 85, 70, 1450, 1680, [190, 145, 120]); }
+  for (const [x, y] of match.screens) { box(x, y, Math.PI / 2, 20, 20, 0, 500, [30, 30, 34]); box(x, y, Math.PI / 2, 25, 260, 480, 800, [36, 36, 40]); }
   drawWalls(match, { eye, face, later });
   for (const { x, y, turn, colors } of match.loose) {
     const end = (s) => vec(x + s * 82 * Math.cos(turn), y + s * 82 * Math.sin(turn), 27);
@@ -162,9 +168,9 @@ export function film(match, camera, width, height) {
     match.stacks[id].forEach((half, i, halves) => {
       const z = rim + i * 82.5, low = i % 2 === 0;
       if (half === null) return;
-      if (half === 'hidden') { cone(at(z), at(z + 82.5), 36, 36, PAINT.hidden); return; }
+      if (half === 'hidden') { cone(at(z), at(z + 82.5), 36, 36, cupGray); return; }
       cone(at(z), at(z + 82.5), low ? 27 : 18, low ? 18 : 27, PAINT[half]);
-      if (halves[low ? i + 1 : i - 1] === 'hidden') later.push([Math.hypot(eye.x - x, eye.y - y), () => cone(at(z), at(z + 82.5), 36, 36, PAINT.clear, 0.18)]);
+      if (halves[low ? i + 1 : i - 1] === 'hidden') later.push([Math.hypot(eye.x - x, eye.y - y), () => cone(at(z), at(z + 82.5), 36, 36, PAINT.clear, milky)]);
     });
   }
   for (const [, draw] of later.sort((a, b) => b[0] - a[0])) draw();
@@ -191,10 +197,11 @@ function drawRoom(match, { width, height, eye, ray, color, near }) {
         const far = -eye.z / d.z, px = eye.x + d.x * far, py = eye.y + d.y * far, ax = Math.abs(px), ay = Math.abs(py);
         if (ax < 1783 && ay < 1783) {
           // The Midfield, one line on one diagonal, the doubled Autonomous Line on the other, and the loading zones in the corners.
-          const lines = match.tape && (Math.abs(ax + ay - 600) < 17 || (ax + ay > 600 && Math.abs(px - py) < 17) || (ax + ay > 640 && Math.abs(Math.abs(px + py) - 90) < 26));
+          const lines = match.tape && (Math.abs(ax + ay - 600) < 17 || (ax + ay > 600 && Math.abs(px - py) < 17) || (ax + ay > 600 && Math.abs(Math.abs(px + py) - 34) < 17));
           const zone = match.tape && ax > 1183 && ay > 1183 && (ax < 1201 || ay < 1201);
           paint = lines ? PAINT.white : zone ? PAINT[px < 0 ? 'red' : 'blue'] : seam(px) || seam(py) ? [104, 104, 105] : [128, 128, 129];
-        } else paint = [80, 68, 64];
+          if (match.shade !== 1) paint = paint.map((v) => v * match.shade);
+        } else paint = match.room;
         near[i] = 1 / far;
       }
       color.set(paint, i * 3);

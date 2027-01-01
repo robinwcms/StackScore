@@ -39,6 +39,9 @@ export class ColorReader {
     return Math.sqrt(r * r + g * g + b * b) / this.floor;
   }
 
+  /** The color itself, corrected for the lighting: 1 is as bright as the floor. */
+  color(at, to) { for (let k = 0; k < 3; k++) to[k] = (this.data[at + k] * this.gain[k]) / this.floor; }
+
   tint(at) {
     if (at < 0) return OUTSIDE;
     const r = Math.min(this.data[at] * this.gain[0], 255);

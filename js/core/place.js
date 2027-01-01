@@ -8,28 +8,30 @@ import { GOALS, GOAL_IDS, SIZE } from './field.js';
 // How far off the search can be: millimeters along x, y and z, turns around the picture's axes, the lens and its bend.
 // Video cameras with a wide view bend straight lines a lot. Phones don't.
 const SLACK = [250, 250, 250, 0.03, 0.03, 0.03, 0.06, 0.2];
+/** The same from one look to the next, for a phone that is held still. The lens stays the same. */
+export const STEADY = [100, 100, 100, 0.03, 0.03, 0.03, 0.01, 0.02];
 
 /**
  * Moves the camera until the goals and the tape are where the picture has them. fits says how well they are then, see proof().
  * twin says it for the same place on the opposite side of the field. There everything looks the same, except for the red and the blue goals.
  */
-export function sharpen(image, start) {
-  const moved = closer(image, start), [before, after] = [start, moved].map((camera) => proof(image, camera)), camera = before > after ? start : moved;
+export function sharpen(image, start, slack = SLACK) {
+  const moved = closer(image, start, slack), [before, after] = [start, moved].map((camera) => proof(image, camera)), camera = before > after ? start : moved;
   return { camera, fits: Math.max(before, after), twin: proof(image, camera.across()) };
 }
 
-function closer(image, start) {
+function closer(image, start, slack) {
   const longest = Math.max(image.width, image.height), noise = 0.0012 * longest; // pixels
-  let camera = start, total = SLACK.map(() => 0);
+  let camera = start, total = slack.map(() => 0);
   for (let round = 0; round < 5; round++) {
     const reader = new ColorReader(image, camera), goals = findGoals(image, camera, reader);
-    if (goals.length < 3) return camera;
+    if (goals.length < 2) return camera;
     // Off by more than the space between two strips of tape, it could follow the wrong one. So first only the goals.
     const marks = round < 2 ? goals : [...goals, ...findTape(image, camera, reader, round === 2 ? 60 : 36)];
-    let move = SLACK.map(() => 0);
+    let move = slack.map(() => 0);
     for (let step = 0; step < 3; step++) {
-      const m = SLACK.map(() => new Float64Array(9)), here = camera.moved(move);
-      const nudged = SLACK.map((s, k) => camera.moved(move.map((v, i) => v + (i === k ? s * 1e-3 : 0))));
+      const m = slack.map(() => new Float64Array(9)), here = camera.moved(move);
+      const nudged = slack.map((s, k) => camera.moved(move.map((v, i) => v + (i === k ? s * 1e-3 : 0))));
       for (const { p, seen, across, sure } of marks) {
         const at = here.project(p), moves = nudged.map((other) => other.project(p));
         if (!at || moves.includes(null)) continue;
@@ -44,10 +46,10 @@ function closer(image, start) {
           }
         }
       }
-      for (let k = 0; k < 8; k++) { m[k][k] += 1; m[k][8] -= (total[k] + move[k]) / SLACK[k]; }
+      for (let k = 0; k < 8; k++) { m[k][k] += 1; m[k][8] -= (total[k] + move[k]) / slack[k]; }
       const change = solve(m);
       if (!change) return camera;
-      move = move.map((v, k) => v + change[k] * SLACK[k]);
+      move = move.map((v, k) => v + change[k] * slack[k]);
     }
     camera = camera.moved(move); total = total.map((v, k) => v + move[k]);
     // Farther than the search can be off: something is wrong, so leave it as it was.

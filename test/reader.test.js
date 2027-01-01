@@ -54,6 +54,34 @@ for (const quadrant of QUADRANTS) {
   });
 }
 
+test('in bright light, with washed-out colors and light gray cups, stacks are still read right', () => {
+  const wrong = [];
+  let right = 0;
+  for (const seed of [2, 4]) {
+    const match = makeMatch(seed, { glare: true });
+    for (const step of STEPS) for (const [id, { halves, note }] of Object.entries(read(match, around(step)).goals)) {
+      if (note !== null) continue;
+      if (sameCount(halves, match.stacks[id])) right += 1; else wrong.push(`${id} from ${step}: ${halves}`);
+    }
+  }
+  assert.ok(right >= 150 && wrong.length <= 2, `${right} right, wrong: ${wrong}`);
+});
+
+test("a toggle is found when it isn't quite where it should be, or partly outside the picture", () => {
+  const match = makeMatch(3, { toggles: { red2: 'blue', blue1: 'red', blue2: 'yellow' } }), [width, height] = [W, H];
+  // The place of the phone can be off by this much where there is little to go by. The toggle then shows up 90 mm beside where it should be.
+  const camera = cameraAt({ x: 300, y: -3000, z: 1700 }, { x: 0, y: 0, z: 100 }, { width, height, lens: 0.65 }), image = film(match, camera, width, height);
+  for (const off of [-90, 90]) for (const [q, { color, confidence }] of Object.entries(readField(image, camera.moved([0, 0, off, 0, 0, 0, 0, 0])).toggles)) if (['red2', 'blue2'].includes(q)) assert.ok(color === match.toggles[q] && confidence > 0.5, `${q} ${off} mm off: ${color} ${confidence}`);
+  const half = read(match, { x: 500, y: -900, z: 1500 }, { x: 760, y: 900, z: 100 }).toggles.blue1;
+  assert.ok(half.color === 'red' && half.confidence > 0.5, JSON.stringify(half));
+});
+
+test("people in blue in front of a toggle don't turn it blue", () => {
+  const match = makeMatch(3, { toggles: { red2: 'yellow' }, people: [[-330, -2350, 'blue'], [40, -2350, 'blue']] });
+  const { color, confidence } = read(match, { x: -230, y: -4600, z: 1900 }, { x: 0, y: -1700, z: 300 }).toggles.red2;
+  assert.ok(color === 'yellow' || confidence < 0.5, `${color} ${confidence}`);
+});
+
 test('a stack cut off by the edge of the picture is marked, because there may be more of it', () => {
   const tall = ['yellow', 'hidden', 'red', 'hidden', 'yellow', 'hidden', 'blue'], match = makeMatch(1, { stacks: { red2Neutral: tall } });
   const [eye, aim] = at('red2Neutral', 1900, 1300, 500);
@@ -86,11 +114,28 @@ test('straight from above, the top of a stack hides the rest, so nothing is read
 test('what stands behind a goal is not part of its stack', () => {
   // Before each match there is a row of cups behind this goal. From low down on the other side they show up right above it.
   const cups = [-690, -600, -510].map((x) => [x, -1700, 'yellow']), match = makeMatch(1, { stacks: { red2Alliance: ['yellow'], blue2Neutral: ['yellow'] }, cups });
-  assert.equal(read(match, ...at('red2Alliance', -2400, 800, -250)).goals.red2Alliance.note, BEHIND);
-  const { halves, note } = read(match, ...at('red2Alliance', -2400, 1200)).goals.red2Alliance;
-  assert.deepEqual([halves, note], [['yellow'], null]);
+  // Then it either sees that they are behind it, or says that it can't tell.
+  const notes = [-350, -250, -150, 0].map((side) => {
+    const { halves, note } = read(match, ...at('red2Alliance', -2400, 800, side)).goals.red2Alliance;
+    assert.ok(note === BEHIND || halves.join() === 'yellow', `${halves}: ${note}`);
+    return note;
+  });
+  assert.ok(notes.includes(BEHIND) && notes.includes(null), notes.join());
   // And nothing can hang in the air above an empty goal.
   assert.deepEqual(read(makeMatch(1, { stacks: { red2Alliance: [null, null, 'blue', 'blue'] } }), ...at('red2Alliance', 1500, 1600)).goals.red2Alliance.halves, []);
+});
+
+test("a tall stack isn't taken for an empty goal when daylight has washed out its colors", () => {
+  const match = makeMatch(1, { stacks: { red1Alliance: ['hidden', 'washed', 'hidden', 'washed', 'hidden', 'washed'] } });
+  for (const [away, high, side] of [[1900, 1300, 500], [1500, 1600, 0], [2300, 1500, 0]]) {
+    const { halves, note, confidence } = read(match, ...at('red1Alliance', away, high, side)).goals.red1Alliance;
+    assert.ok(note === 'Colors were hard to read' && confidence < 0.4, `from ${away}, ${high}: ${halves} ${note} ${confidence}`);
+  }
+});
+
+test('a pin on top is part of the stack only when the cup it stands in looks dark', () => {
+  const [eye, aim] = at('red2Neutral', 1900, 1300, 500), note = (cup) => read(makeMatch(1, { stacks: { red2Neutral: ['yellow', cup, 'yellow'] } }), eye, aim).goals.red2Neutral.note;
+  assert.deepEqual([note('hidden'), note('dim')], [null, BEHIND]);
 });
 
 test('a goal right behind another one, or behind a robot, is blocked', () => {

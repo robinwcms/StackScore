@@ -6,9 +6,10 @@ import { cameraAt, film, makeMatch } from './scene.js';
 
 const [width, height] = [960, 720];
 const around = (degrees) => { const a = (degrees * Math.PI) / 180; return { x: 3000 * Math.cos(a), y: 3000 * Math.sin(a), z: 1750 }; };
-const look = (match, eye) => {
-  const camera = cameraAt(eye, { x: 0, y: 0, z: 100 }, { width, height, lens: 0.65 });
-  return readField(film(match, camera, width, height), camera).robots;
+/** off: how far the place of the phone is from where the app thinks it is, in mm. On real fields that's a few cm. */
+const look = (match, eye, off = 0) => {
+  const from = (dx, dy) => cameraAt({ ...eye, x: eye.x + dx, y: eye.y + dy }, { x: dx, y: dy, z: 100 }, { width, height, lens: 0.65 });
+  return readField(film(match, from(0, 0), width, height), from(off, off / 2)).robots;
 };
 
 test('walking around once shows where all four robots are, their alliances, and who is in the Midfield', () => {
@@ -22,6 +23,21 @@ test('walking around once shows where all four robots are, their alliances, and 
     assert.ok(i >= 0, `the robot at ${x}, ${y}`);
     assert.equal(sides[i], side);
     assert.equal(inMidfield(known[i]), inMidfield({ x, y }));
+  }
+});
+
+test('a robot at the edge of the Midfield is in when part of it is over the line, also when it covers the tape', () => {
+  const ROBOTS = [[250, 560, 'red', true], [-470, 330, 'blue', true], [700, -500, 'red', false], [-640, -420, 'blue', false]], match = makeMatch(1, { robots: ROBOTS });
+  for (const off of [0, 40]) {
+    let robots = [];
+    for (let degrees = 262; degrees < 279; degrees += 2) robots = followRobots(robots, look(match, around(degrees), off));
+    const known = robots.filter(isSure);
+    assert.equal(known.length, 4, JSON.stringify(known));
+    for (const [x, y, , inside] of ROBOTS) {
+      const robot = known.find((one) => Math.hypot(one.x - x, one.y - y) < 150);
+      assert.ok(robot, `the robot at ${x}, ${y}: ${JSON.stringify(known)}`);
+      assert.equal(inMidfield(robot), inside, `the robot at ${x}, ${y}`);
+    }
   }
 });
 
@@ -57,8 +73,24 @@ test('two robots are never in the same place, and there are never more than four
   assert.equal(places(follow([], seen(five), 10)).length, 4);
 });
 
-test('an empty field has no robots, only loose pins', () => {
-  let robots = [];
-  for (let degrees = 0; degrees < 360; degrees += 45) robots = followRobots(robots, look(makeMatch(4), around(degrees)));
-  assert.deepEqual(robots.filter(isSure), []);
+test('people and screens in front of the field are no robots', () => {
+  const ROBOTS = [[250, 300, 'blue'], [-900, -300, 'red']], camera = cameraAt({ x: 0, y: -4600, z: 2600 }, { x: 0, y: 0, z: 100 }, { width, height, lens: 0.8 });
+  const match = makeMatch(1, { robots: ROBOTS, people: [[-1450, -2080, 'blue'], [900, -2080, 'red']], screens: [[60, -1960]] });
+  const found = places(follow([], readField(film(match, camera, width, height), camera).robots, 10));
+  assert.equal(found.length, 2, JSON.stringify(found));
+  for (const [x, y] of ROBOTS) assert.ok(found.some(([a, b]) => Math.hypot(a - x, b - y) < 250), `the robot at ${x}, ${y}`);
+});
+
+test('an empty field has no robots, only loose pins and tape', () => {
+  for (const off of [0, 50]) {
+    let robots = [];
+    for (let degrees = 0; degrees < 360; degrees += 45) robots = followRobots(robots, look(makeMatch(4), around(degrees), off));
+    assert.deepEqual(robots.filter(isSure), []);
+  }
+});
+
+test('a robot from a match saved by an older version has only its middle', () => {
+  assert.deepEqual([[0, 700], [0, 1000], [-400, 500]].map(([x, y]) => inMidfield({ x, y })), [true, false, true]);
+  const [robot] = follow([{ x: 300, y: 1000, proof: 12, red: 3, looks: 9, still: 9 }], seen([[300, 1000, 4]]), 3);
+  assert.ok(Number.isFinite(robot.gap) && !inMidfield(robot), JSON.stringify(robot));
 });

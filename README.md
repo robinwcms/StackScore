@@ -32,7 +32,7 @@ Turn on **Practice or skills run** if black goals can be empty. In a match they 
 - Read stacks from right above them. The top pin hides the rest, so it asks you to look from farther away.
 - Tell an empty red or blue goal from one that holds a single pin of its color when it looks down on it steeply. It then asks you to look from farther away.
 - See whether a toggle is fully seated and clear of robots (SC4). It asks about every red and blue one after Finish.
-- Always count the robots right. It asks you to confirm the Midfield after Finish.
+- Always count the robots right. One can hide another, and an arm that reaches over the line counts too (SC6), but the app goes by where a robot stands. It asks you to confirm the Midfield after Finish.
 - Know who won autonomous. You enter that.
 
 ## How it works
@@ -42,9 +42,10 @@ Turn on **Practice or skills run** if black goals can be empty. In a match they 
 | Up to 4 times a second, take a picture and hand it to a worker, so the screen never freezes | `js/live.js`, `js/live-worker.js` |
 | Work out where the phone is from the colors and spacing of the goals, with no AI model and no motion sensor | `js/core/finder.js` |
 | Get that place exact, and check that it's the right one, from the goals and the white tape on the floor | `js/core/place.js` |
-| Read the strip of pixels above each goal, and match it against stacks that can really be built | `js/core/analyzer.js`, `js/core/decoder.js` |
+| Read the strip of pixels above each goal, and match it against stacks that can really be built | `js/core/analyzer.js`, `js/core/strip.js`, `js/core/decoder.js` |
 | Leave out what only stands behind a stack, such as the cups along the walls | `js/core/behind.js` |
-| Find the robots on the floor and follow them. Their license plates give their alliance | `js/core/robots.js` |
+| Read the toggles. From the sides it can see, it works out which color faces into the field | `js/core/toggles.js` |
+| Find the robots on the floor and follow them. People and screens in front of the field don't count, and license plates give the alliance | `js/core/robots.js` |
 | Update the app's copy of the field when enough looks agree | `js/core/match.js` |
 | Score that copy with the rules in the Game Manual | `js/core/scoring.js` |
 
@@ -56,18 +57,21 @@ There is nothing to build and nothing to install. It's plain JavaScript, and [Pr
 
 | Test | Goals | Toggles |
 |---|---|---|
-| 43 pictures from 27 public match videos, all filmed from the two sides without drivers | 294 of 323 right, 3 wrong, 26 left out | 144 of 152 right, 8 left out |
-| A simulated phone turning across 12 of them for 15 seconds, once upright and once sideways | 184 of 202 right, 4 wrong, 14 left out | 88 of 96 right, 8 left out |
-| 12 simulated walks around a drawn field, with robots driving, and pins and toggles changing halfway | 103 of 108 right, 5 wrong | 48 of 48 right |
-| 192 drawn views from all around the field, at the height of a person | 1668 of 1728 right, 11 wrong, 49 left out | 731 of 768 right, 37 left out |
+| 35 pictures from 15 YouTube videos it had never seen | 202 of 267 right, 16 wrong, 49 left out | 111 of 134 right, 23 left out |
+| 43 pictures from 27 videos that were used to build it | 296 of 323 right, 1 wrong, 26 left out | 143 of 152 right, 9 left out |
+| A simulated phone turning across 12 of those for 15 seconds, once upright and once sideways | 184 of 202 right, 2 wrong, 16 left out | 89 of 96 right, 7 left out |
+| 12 simulated walks around a drawn field, with robots driving, and pins and toggles changing halfway | 102 of 108 right, 5 wrong, 1 left out | 48 of 48 right |
+| 192 drawn views from all around the field, at the height of a person | 1,664 of 1,728 right, 8 wrong, 56 left out | 741 of 768 right, 27 left out |
 
 A goal counts as right when its red, blue and yellow counts are all right. Left out is the safe kind of miss: the app says it can't read it yet and asks for another look.
 
-- **Any side, any way to hold it.** It knew where the camera was at the first look in all 43 pictures. With each picture turned to another angle, some upside down, it still found the field in every one after 24 looks at most, about 6 seconds. From behind the drivers it has only seen drawn matches so far.
-- **It isn't fooled easily.** 72 close-ups of robots, with no field to go by, never made it read anything.
-- **Robots are harder.** The number in the Midfield was right in 34 of 38 pictures and at the end of 9 of the 12 walks. That's why it asks, and why you can tap the numbers yourself.
+- **The first row is the one to go by.** Those videos were kept aside, and this is what the app read on its first try. Most of the 16 mistakes came from something right behind a stack, and three from daylight that washed out the yellow.
+- **Any side, any way to hold it.** Of 148 YouTube pictures that show most of a field, it found the field in 138, and never in the wrong place. Most of those cameras stood at the two sides without drivers, the others behind the drivers, at the corners and above the field, from half a meter to 4.6 meters high. Turned to other angles, some upside down, all 43 pictures of the second row were still found after 24 looks at most, about 6 seconds.
+- **Any light, within reason.** Bright rooms and dim fields work. A field that is nearly dark doesn't.
+- **It isn't fooled easily.** 72 close-ups of robots and 50 pictures without an Override field never made it read anything.
+- **Robots are harder.** The number in the Midfield was right in 35 of 38 pictures and at the end of 9 of the 12 walks. That's why it asks, and why you can tap the numbers yourself.
 
-The same pictures were used to build the app, so on a new field it may do worse. Their right answers were read by eye, so a few could be off. Compare each goal with the field before trusting a close score.
+The right answers for the pictures were read by eye, so a few could be off. Compare each goal with the field before trusting a close score.
 
 ## Publish it with GitHub Pages
 

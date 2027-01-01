@@ -42,18 +42,25 @@ function pinsBehind(goal, eye, others) {
  */
 export function checkTop(halves, goal, eye, line, is, others) {
   const pins = halves.length > 2 ? pinsBehind(goal, eye, others) : [];
-  while (halves.length > 2 && halves.at(-2) === 'hidden') {
-    const from = goal.height + (halves.length - 2) * HALF, tint = TINT[halves.at(-1)], z = from + HALF - SEAT;
+  /** Whether the cup and the pin in it that end `n` halves up belong to the stack: 'yes', 'no', or 'maybe'. */
+  const belongs = (n) => {
+    const from = goal.height + (n - 2) * HALF, tint = TINT[halves[n - 1]], z = from + HALF - SEAT;
     const near = pins.filter((pin) => pin.tint === tint && Math.abs(pin.u - line.u(z)) < 90 && Math.abs(pin.z - z - line.rise) < 45);
-    if (!near.length) break;
+    if (!near.length) return 'yes';
     const off = placeOfTop(from, tint, line, is);
     // Cups and pins of one stack are always in line, with a little play.
-    if (off.rise > 22 || Math.abs(off.u) > 30) { halves = halves.slice(0, -2); continue; }
+    if (off.rise > 22 || Math.abs(off.u) > 30) return 'no';
     const inLine = Math.max(Math.abs(off.u), Math.abs(off.rise)) <= 10;
-    if (inLine && near.every((pin) => Math.abs(pin.z - z - line.rise) > 20 && !pin.beside.some((next) => isCup(from, line, is, off.u + next.u, off.rise + next.z)))) break;
-    return { halves, unsure: true };
+    return inLine && near.every((pin) => Math.abs(pin.z - z - line.rise) > 20 && !pin.beside.some((next) => isCup(from, line, is, off.u + next.u, off.rise + next.z))) ? 'yes' : 'maybe';
+  };
+  while (halves.length > 2 && halves.at(-2) === 'hidden') {
+    const answer = belongs(halves.length);
+    if (answer === 'maybe') return { halves, unsure: true };
+    if (answer === 'yes') break;
+    halves = halves.slice(0, -2);
   }
-  return { halves, unsure: false };
+  // A pin that a robot is holding can show up right above one of those behind the goal, and then only the lower one gives it away.
+  return { halves, unsure: halves.length === 5 && halves[1] === 'hidden' && belongs(3) !== 'yes' };
 }
 
 const range = (from, to, step = 5) => Array.from({ length: Math.floor((to - from) / step + 1e-6) + 1 }, (_, i) => from + i * step);

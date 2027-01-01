@@ -201,7 +201,7 @@ function notesFor(zone) {
   });
   // "Looks right" answers this too, so it has to be asked here as well.
   if (isQuadrant(zone) && notes.length && needsSeatCheck(match, zone)) notes.push("Toggle: make sure it's fully seated and not touching a robot.");
-  if (zone === 'center' && robotsToCheck(match)) notes.push(`Robots: the camera counted ${match.robots.red} red and ${match.robots.blue} blue in the Midfield.`);
+  if (zone === 'center' && robotsToCheck(match)) notes.push(`Robots: the camera counted ${match.robots.red} red and ${match.robots.blue} blue in the Midfield. Any part over the line counts, even an arm.`);
   return notes;
 }
 
