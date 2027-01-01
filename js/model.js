@@ -8,7 +8,7 @@ const GOES_ON = 30 * 60 * 1000; // ms
 
 class Model {
   match = newMatch();
-  /** In practice and skills runs, black goals can be empty. */
+  /** In practice and skills runs, black goals may start without a yellow pin. */
   practice = false;
 
   screen = 'start';    // one of SCREENS

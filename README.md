@@ -23,7 +23,7 @@ To try it without a field, play a match video on a computer and point your phone
 - **Your corrections win.** Tap a part of the small field to fix a goal or toggle. It stays that way until you tap **Look again**. A number of robots you tapped stays until you tap it again.
 - **When it can't tell where it is,** it says so and changes nothing.
 
-Turn on **Practice or skills run** if black goals can be empty. In a match they always hold a pin, so the app ignores a look that says otherwise.
+Turn on **Practice or skills run** if black goals may start without their yellow pin. In a match each one starts with it and keeps it (SG10), so the app ignores a look that says otherwise.
 
 ### What it can't do
 

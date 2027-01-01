@@ -56,7 +56,7 @@ const UNSURE = 'Hard to read from here';
 
 /**
  * Adds one look. reading: { goals, toggles, robots } from readField().
- * practice: black goals can be empty. In a match they always hold at least one pin (SG10).
+ * practice: black goals may start without a yellow pin. In a match they start with one and keep it (SG10).
  */
 export function addLook(match, reading, now, practice = false) {
   const goals = { ...match.goals }, toggles = { ...match.toggles };

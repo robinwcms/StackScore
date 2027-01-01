@@ -30,7 +30,7 @@ export function Start() {
       <div class="stack-gap">
         <${BigButton} filled icon="camera" onClick=${() => model.go('live')}>${hasMatch ? 'Continue' : 'Start'}<//>
         ${hasMatch && html`<${BigButton} icon="plus" onClick=${() => setConfirms(true)}>New match<//>`}
-        <label class="card switch"><span>Practice or skills run<small class="muted">Black goals can be empty</small></span>
+        <label class="card switch"><span>Practice or skills run<small class="muted">Black goals may start without a yellow pin</small></span>
           <input type="checkbox" checked=${practice} onChange=${(e) => setPractice(e.target.checked)} /></label>
         <button type="button" class="link" onClick=${() => model.go('score')}>${hasMatch ? 'Open the score sheet' : 'Score by hand instead'}</button>
       </div>
