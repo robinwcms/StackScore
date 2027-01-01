@@ -2,29 +2,33 @@
 //
 // They never move, so they don't have to be found. Where the phone is gives the exact strip of pixels
 // above each goal, and the strip is then matched against stacks that can really be built. toggles.js and robots.js do the rest.
-import { checkTop } from './behind.js';
+import { behindTop, partsBehind } from './behind.js';
 import { fromLine, vec } from './camera.js';
-import { BLUE, ColorReader, OUTSIDE, RED, TINT, colorOf, count, newSlice, pixelIndex, scaled, shareOf } from './colors.js';
-import { SLICES, decode } from './decoder.js';
+import { BLUE, ColorReader, OUTSIDE, RED, TINT, cleared, colorOf, count, newSlice, pixelIndex, scaled } from './colors.js';
+import { COST, SLICES } from './decoder.js';
 import { GOALS, GOAL_IDS, QUADRANTS, SIZE, outward } from './field.js';
 import { locate, makeColumn, roomAbove } from './place.js';
 import { findRobots, isBehind } from './robots.js';
-import { Strip } from './strip.js';
+import { awayFromZero, findStack, oddsOf, slicesOf } from './stack.js';
+import { CELL, COLUMNS, KINDS, MIDDLE, Strip } from './strip.js';
 import { readToggle } from './toggles.js';
 
-const BLOCKED = 'Something may be blocking this goal', HARD = 'Colors were hard to read';
+const BLOCKED = 'Something may be blocking this goal', NO_YELLOW = 'No yellow pin found, but this goal starts with one', HARD = 'Colors were hard to read';
+const clamp = (v, least, most) => Math.min(Math.max(v, least), most);
 export const MAYBE_EMPTY = 'An empty goal looks the same from here', BEHIND = 'Something behind it looks like part of its stack', STEEP = 'The top hides the rest from this high up';
 
 /**
- * image: { width, height, data } like ImageData. camera: exactly where the phone is, from place.js.
+ * picture: { width, height, data } like ImageData. camera: exactly where the phone is, from place.js.
  * Goals that aren't completely in the picture are left out. For the others, `room` is how many pin
  * heights of clear picture there are above the goal's rim.
  */
-export function readField(image, camera) {
-  const reader = new ColorReader(image, camera), goals = {}, eye = camera.position;
+export function readField(picture, camera) {
+  const image = cleared(picture, { camera }), reader = new ColorReader(image, camera), plain = image.pale ? null : new ColorReader(picture, camera), goals = {}, eye = camera.position;
+  // Very bright colors turn white when the picture is taken back to normal. So a toggle is also read from the picture as it is, unless that's a screen.
+  const toggle = (q) => { const [a, b] = [readToggle(q, image, camera, reader), plain && readToggle(q, picture, camera, plain)]; return b?.confidence > a.confidence ? b : a; };
   // From far to near, because a far stack can stick out above a near one.
   const distance = (id) => Math.hypot(GOALS[id].x - eye.x, GOALS[id].y - eye.y);
-  const order = GOAL_IDS.slice().sort((a, b) => distance(b) - distance(a)), toggles = Object.fromEntries(QUADRANTS.map((q) => [q, readToggle(q, image, camera, reader)]));
+  const order = GOAL_IDS.slice().sort((a, b) => distance(b) - distance(a)), toggles = Object.fromEntries(QUADRANTS.map((q) => [q, toggle(q)]));
   for (const id of order) {
     const room = roomAbove(id, image, camera);
     if (room >= 0) goals[id] = { ...readGoal(id, image, camera, reader, room, goals, toggles), room };
@@ -78,93 +82,78 @@ function readGoal(id, image, camera, reader, room, others, toggles) {
   const anchor = locate(id, image, camera, reader), anchored = anchor.quality > 0.5;
 
   // Flatten the strip above the goal into a small grid of tints, 5 mm per cell.
-  const cell = 5, reach = 46, low = 220, columns = reach * 2 + 1;
-  const rows = Math.trunc((low + 110 + half * SLICES) / cell);
-  const grid = new Uint8Array(rows * columns).fill(OUTSIDE), strip = new Strip(rows, columns), toggle = toggleBehind(goal, camera.position, toggles);
-  for (let row = 0; row < rows; row++) strip.fill(row, (col, color) => {
-    const p = column.point((col - reach) * cell, top - low + (row + 0.5) * cell), at = pixelIndex(image, camera.project(p));
+  const low = 220, rows = Math.trunc((low + 110 + half * SLICES) / CELL);
+  const grid = new Uint8Array(rows * COLUMNS).fill(OUTSIDE), toggle = toggleBehind(goal, camera.position, toggles);
+  const strip = new Strip(rows, (row, col, color) => {
+    const p = column.point((col - MIDDLE) * CELL, top - low + (row + 0.5) * CELL), at = pixelIndex(image, camera.project(p));
     if (at < 0) return OUTSIDE;
     const tint = reader.tint(at);
     // The color of a toggle right behind it says nothing about the stack.
     if (toggle?.tint === tint && toggle.covers(p)) return OUTSIDE;
     reader.color(at, color);
-    return grid[row * columns + col] = tint;
+    return grid[row * COLUMNS + col] = tint;
   });
 
   // A red pin in a red goal is one red shape, so color alone can't separate them. The outline can: a pin is taller, and
   // narrow where an empty goal has its wide rim. ownPin: 1 for a pin, 0 for an empty goal, and 0.5 when it can't be told.
-  const own = goal.kind === 'red' ? RED : goal.kind === 'blue' ? BLUE : null, between = (v, zero, one) => Math.min(Math.max((v - zero) / (one - zero), 0), 1);
+  const own = goal.kind === 'red' ? RED : goal.kind === 'blue' ? BLUE : null, between = (v, zero, one) => clamp((v - zero) / (one - zero), 0, 1);
   let ownPin = 0.5;
   if (own !== null) {
-    const middle = awayFromZero(anchor.shift / cell) + reach;
-    const width = (row, most) => { let n = 0; for (let k = -most; k <= most; k++) if (grid[row * columns + middle + k] === own) n += 1; return n * cell; };
+    const middle = awayFromZero(anchor.shift / CELL) + MIDDLE;
+    const width = (row, most) => { let n = 0; for (let k = -most; k <= most; k++) if (grid[row * COLUMNS + middle + k] === own) n += 1; return n * CELL; };
     // Up from the goal itself to where its color ends.
-    let peak = Math.trunc((low + anchor.rise - 40) / cell);
+    let peak = Math.trunc((low + anchor.rise - 40) / CELL);
     while (peak + 2 < rows && (width(peak + 1, 2) >= 15 || width(peak + 2, 2) >= 15)) peak += 1;
-    const above = (peak + 1) * cell - low - anchor.rise, wide = [4, 5, 6, 7].reduce((sum, k) => sum + width(peak - k, 18), 0) / 4;
+    const above = (peak + 1) * CELL - low - anchor.rise, wide = [4, 5, 6, 7].reduce((sum, k) => sum + width(peak - k, 18), 0) / 4;
     if (above > -10 && above < 160) ownPin = (between(wide, 74, 60) + between(above, 20 + 33 * column.tilt, 97)) / 2;
   }
 
-  const slices = (shift, rise, lean, stretch) => Array.from({ length: SLICES }, (_, i) => {
-    // The middle 60% of the half's height.
-    const row = Math.trunc(((i + 0.2) * half * stretch + rise + low) / cell);
-    return strip.half(row, row + 9, awayFromZero((shift + lean * (i + 0.5) * half) / cell) + reach);
-  });
-
-  // Stacks lean and the place of the phone is never perfect, so try small moves and keep the best fit.
-  // When the goal's body was found, only small ones.
-  const start = anchored ? anchor : { shift: 0, rise: 0 };
-  const spread = anchored ? 18 : 60, climb = anchored ? 20 : 32, tries = anchored ? 6 : 10;
-  const attempt = (move) => {
-    const shift = start.shift + move.side * spread, rise = start.rise + move.up * climb, found = slices(shift, rise, move.lean, move.stretch), read = decode(found);
-    const value = read.gain - (move.side ** 2 * 0.8 + move.up ** 2 * 0.6 + Math.abs(move.lean) * 6 + ((move.stretch - 1) / 0.06) ** 2);
-    return { move, value, read, slices: found, shift, rise };
-  };
-  const first = attempt({ side: 0, up: 0, lean: 0, stretch: 1 }), moves = [first];
-  for (let i = 0; i <= tries; i++) for (const up of [-1, -0.5, 0, 0.5, 1]) for (const lean of [-0.06, -0.03, 0, 0.03, 0.06]) moves.push(attempt({ side: -1 + (2 * i) / tries, up, lean, stretch: 1 }));
-  // Then closer around the best few, with a stack that leans more or is a bit taller or shorter too.
-  const closer = moves.sort((a, b) => b.value - a.value).slice(0, 3).map((from) => {
-    for (const steps of [{ stretch: 0.06, lean: 0.04, side: 0.33, up: 0.35 }, { stretch: 0.03, lean: 0.02, side: 0.17, up: 0.2 }, { stretch: 0.02, lean: 0.01, side: 0.1, up: 0.12 }]) {
-      for (const name in steps) for (const step of [-steps[name], steps[name]]) {
-        const next = attempt({ ...from.move, [name]: from.move[name] + step });
-        if (next.value > from.value + 1e-9) from = next;
-      }
-    }
-    return from;
-  });
-  const fit = closer.reduce((a, b) => (b.value > a.value ? b : a)), { lean, stretch } = fit.move;
-  let best = fit.read;
+  const start = anchored ? anchor : { shift: 0, rise: 0 }, find = () => findStack(strip, start, low, { wide: !anchored, kind: goal.kind });
+  // Something can stand right behind that looks like the top of the stack. Then look again, knowing what is there.
+  const parts = partsBehind(goal, camera.position, others);
+  let fit = find(), behind = [];
+  const inFront = () => behindTop(fit, parts, (i, half) => oddsOf(strip, fit, i, low)?.[KINDS[half]] ?? -1).filter((part) => !behind.includes(part));
+  for (let more = inFront(); more.length; more = inFront()) {
+    behind = [...behind, ...more];
+    strip.explain(behind, low);
+    fit = find();
+  }
+  let best = fit;
+  const slices = slicesOf(strip, fit, low), straight = slicesOf(strip, { shift: start.shift, rise: start.rise, lean: 0, stretch: 1 }, low);
   // A single pin the same color as its goal has to have the outline of one.
   if (own !== null && best.halves.length < 2 && (best.halves[0] ?? goal.kind) === goal.kind) {
-    const margin = 4 * Math.abs(ownPin - 0.5) + 0.6;
-    best = { ...best, halves: ownPin > 0.5 ? [goal.kind] : [], margin: best.halves.length === (ownPin > 0.5 ? 1 : 0) ? Math.min(best.margin, margin) : margin };
+    best = { ...best, halves: ownPin > 0.5 ? [goal.kind] : [], margin: Math.min(best.margin, 4 * Math.abs(ownPin - 0.5) + 0.6) };
   }
+  const { halves, margin, votes } = best, tall = halves.length, used = slices.slice(0, Math.max(tall, 1));
 
-  const is = (u, z, tint) => {
-    const row = Math.trunc((z - top + low) / cell), col = awayFromZero(u / cell) + reach;
-    return row >= 0 && row < rows && col >= 0 && col < columns && grid[row * columns + col] === tint ? 1 : 0;
-  };
-  const { halves, unsure } = checkTop(best.halves, goal, camera.position, { u: (z) => fit.shift + lean * (z - top), rise: fit.rise + (best.halves.length - 1) * half * (stretch - 1) }, is, others);
-  // A pin that isn't right above the goal is lying behind it, or a robot is holding it in front. The same goes for a pin on top whose cup
-  // hardly looks dark. And a cup with only the color of a toggle above it may hold a pin of that color.
-  const loose = halves.length === 1
-    ? halves[0] !== goal.kind && outlineOfPin((u, z) => is(start.shift + u, top + start.rise + z, TINT[halves[0]])) < 0.3
-    : halves.length > 1 && halves.at(-1) !== 'hidden' && halves.at(-2) === 'hidden' && fit.slices[halves.length - 2].dark < 0.45;
-  const cup = toggle && fit.slices[halves.length].dark > 0.6 && fit.slices[halves.length + 1].seen < 0.5;
+  // When something goes on right above it, or comes after a gap, a part of the stack was missed. Pins can't float.
+  strip.explain(parts, low);
+  const above = [0, 1, 2, 3].map((i) => oddsOf(strip, fit, tall + i, low) ?? [-4]), goesOn = clamp(Math.max(...above[0]), -4, 4);
+  const [, floats, ...higher] = above.map((odds) => Math.max(...odds.slice(0, 3)));
+  let confidence = 1 - Math.exp(-margin / 1.6), clear = confidence >= 0.66 && !behind.length;
+  // A taller stack has more to go by. This was fitted to how often readings of real pictures are right.
+  if (tall > 1) {
+    const dark = Math.min(1, ...used.filter((_, i) => halves[i] === 'hidden').map((s) => s.dark)), mean = votes.reduce((sum, v) => sum + clamp(v, -3, 7), 0) / tall;
+    confidence = 1 / (1 + Math.exp(5.6 - 1.4 * Math.min(margin, 4) + 0.3 * goesOn - 0.8 * dark - 0.8 * mean));
+    clear = confidence >= 0.88 && !behind.length;
+  }
+  // A pin that isn't right above the goal is lying behind it, or a robot is holding it in front.
+  let loose = false;
+  if (tall === 1 && halves[0] !== goal.kind) {
+    const fits = outlineOfPin(likePin(strip, fit, low), start);
+    loose = fits < 0.2 || votes[0] < 3 || Math.max(floats, ...higher) > 6;
+    clear &&= fits >= 0.4 && votes[0] >= 4 && goesOn <= 1 && floats <= 1 && Math.max(...higher) <= 2.5;
+  }
+  // A cup with only the color of a toggle above it may hold a pin of that color.
+  const cup = toggle && slices[tall]?.dark > 0.6 && !(slices[tall + 1]?.seen >= 0.5);
 
-  // Is the goal itself visible, or is a robot in the way?
+  // Is the goal itself visible, or is a robot or the wall in the way? The stack above it may still show. But when there's no trace of
+  // the goal at all, only a tall one says enough: anything shorter can be a part of the robot.
   const body = bodyTint(id, image, camera, reader);
-  const bodySeen = goal.kind === 'red' ? body.red : goal.kind === 'blue' ? body.blue : body.dark;
-
-  let confidence = 1 - Math.exp(-best.margin / 1.6);
-  const used = fit.slices.slice(0, Math.max(halves.length, 1));
-  if (halves.length) {
-    const clear = halves.map((h, i) => (h === 'hidden' ? 1 - Math.min(1, colorOf(used[i])) : Math.min(1, shareOf(used[i], h) / 0.6)));
-    confidence *= 0.4 + (0.6 * clear.reduce((a, b) => a + b, 0)) / clear.length;
-  }
+  const hidden = (goal.kind === 'red' ? body.red : goal.kind === 'blue' ? body.blue : body.dark) < 0.25;
 
   // Nothing at all right above the goal: then whatever is higher up is behind it.
-  const straight = first.slices, bare = own !== null && ownPin < 0.3 && straight.slice(0, 2).every((s) => s.dark + colorOf(s) - s[goal.kind] < 0.3);
+  const bare = own !== null && ownPin < 0.3 && straight.slice(0, 2).every((s) => s.dark + colorOf(s) - s[goal.kind] < 0.3);
   // But bright light can wash out the pins of a tall stack. Its cups still show: every second half is dark.
   const cups = Math.min(straight[0].dark, straight[2].dark) - Math.max(straight[1].dark, straight[3].dark) > 0.4;
 
@@ -172,36 +161,53 @@ function readGoal(id, image, camera, reader, room, others, toggles) {
   // A stack that reaches the edge of the picture may go on past it.
   if (Math.min(...used.map((s) => s.seen)) < 0.5 || room < halves.length + 1) {
     note = 'Partly outside the picture'; confidence = Math.min(confidence, 0.2);
-  } else if (bodySeen < 0.25) {
+  } else if (hidden && tall < (anchor.quality < 0.1 ? 5 : 1)) {
     note = BLOCKED; confidence = Math.min(confidence, 0.45);
-  } else if (unsure || loose || cup) {
+  } else if (loose || cup) {
     note = BEHIND; confidence = Math.min(confidence, 0.35);
   } else if (!halves.length && !bare && (cups || Math.max(...straight.slice(1, 6).map(colorOf)) > 0.8)) {
     // Pins can't float above an empty goal. Either the lowest one was missed, or this is something behind it.
     note = HARD; confidence = Math.min(confidence, 0.35);
-  } else if (!halves.length && own === null) {
-    // Every neutral goal starts with a pin in it, and those can't be removed (SG10).
-    note = 'No pins found, but this goal starts with one'; confidence = Math.min(confidence, 0.4);
+  } else if (own === null && (!tall || (tall === 1 && halves[0] !== 'yellow'))) {
+    // Every neutral goal starts with a yellow pin in it, and that one can't be removed (SG10). So this can only be right in a practice
+    // run, and then a red or blue pin needs no more proof than a yellow one.
+    note = NO_YELLOW; confidence = Math.min(0.4, 1 - Math.exp(-(margin + (tall ? COST.start : 0)) / 1.6));
   } else if (own !== null && halves.length < 2 && (halves[0] ?? goal.kind) === goal.kind && Math.abs(ownPin - 0.5) < 0.15) {
     note = MAYBE_EMPTY; confidence = Math.min(confidence, 0.35);
-  } else if (confidence < 0.66) {
+  } else if (!clear || hidden) {
     note = HARD;
   }
   return { halves, confidence, note };
 }
 
-/** How well something above a goal fits the outline of a single pin in it, up to 1. */
-function outlineOfPin(has) {
+/** How well something above a goal fits the outline of a single pin in it, up to 1. has(u, z): how much it looks like a pin there, from 0 to 1. */
+function outlineOfPin(has, start) {
   let best = -1;
   for (let shift = -15; shift <= 15; shift += 5) for (let rise = -10; rise <= 15; rise += 5) {
     let inside = 0, cells = 0, spill = 0, around = 0;
     for (let z = 12; z <= 72; z += 5) for (let u = -45; u <= 45; u += 5) {
-      const beside = Math.abs(u) - 30 + z / 6, hit = has(shift + u, rise + z);
-      if (beside <= -4) { inside += hit; cells += 1; } else if (beside >= 14) { spill += hit; around += 1; }
+      const beside = Math.abs(u) - 30 + z / 6;
+      if (beside > -4 && beside < 14) continue;
+      const hit = has(start.shift + shift + u, start.rise + rise + z);
+      if (beside <= -4) { inside += hit; cells += 1; } else { spill += hit; around += 1; }
     }
     best = Math.max(best, inside / cells - spill / around - 0.004 * (Math.abs(shift) + Math.abs(rise)));
   }
   return best;
+}
+
+/** For outlineOfPin: whether a place looks more like the middle of the pin, 1, or more like what's beside it, 0. A screen can wash out the colors, and this still tells them apart. */
+function likePin(strip, { shift, rise }, low) {
+  const row = (z) => Math.trunc((z + low) / CELL), col = (u) => awayFromZero(u / CELL) + MIDDLE, apart = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  const pin = strip.mean(row(rise + 18), row(rise + 62), col(shift - 10), col(shift + 10)), known = new Map();
+  return (u, z) => {
+    const r = row(z), c = col(u), key = r * COLUMNS + c;
+    if (!known.has(key)) {
+      const next = col(shift + (u < shift ? -65 : 65)), here = strip.mean(r, r, c, c), beside = strip.mean(r - 1, r + 1, next - 2, next + 2);
+      known.set(key, pin && here && beside ? apart(here, beside) / (apart(here, beside) + apart(here, pin) + 1e-6) : 0);
+    }
+    return known.get(key);
+  };
 }
 
 /** The toggle that shows up on the strip above a goal, or null. covers(p): whether it's what the phone sees right behind this point. */
@@ -220,8 +226,3 @@ function toggleBehind(goal, eye, toggles) {
   }
   return null;
 }
-
-// Helpers
-
-/** Rounds halves away from zero. Math.round sends -2.5 to -2, which would favor one side of a goal. */
-const awayFromZero = (v) => Math.sign(v) * Math.round(Math.abs(v));

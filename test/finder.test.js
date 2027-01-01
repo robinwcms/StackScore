@@ -8,7 +8,7 @@ import { newLook, robotMarks, takeLook } from '../js/core/livelook.js';
 import { addLook, newMatch, robotsSeen, seenCount, stateOf } from '../js/core/match.js';
 import { sharpen } from '../js/core/place.js';
 import { sameCount } from '../js/core/scoring.js';
-import { cameraAt, film, makeMatch } from './scene.js';
+import { cameraAt, film, makeMatch, onScreen } from './scene.js';
 
 const [W, H] = [800, 600], CENTER = { x: 0, y: 0, z: 100 }, ROBOTS = [[330, 330, 'red'], [-420, -150, 'blue'], [1100, 50, 'red'], [-150, -900, 'blue']];
 const match = makeMatch(1, { robots: ROBOTS });
@@ -173,7 +173,7 @@ test('live looks fill the match with what is on the field, and nothing is counte
   for (const [id, stack] of Object.entries(after.stacks)) assert.ok(sameCount(stack, match.stacks[id]), id);
 });
 
-for (const [name, degrees, quarter, looks] of [['on its left side', -90, 3, 14], ['on its right side', 90, 1, 14], ['halfway to its right side', 60, 1, 22], ['upside down', 180, 2, 18]]) {
+for (const [name, degrees, quarter, looks] of [['on its left side', -90, 3, 10], ['on its right side', 90, 1, 16], ['halfway to its right side', 60, 1, 34], ['upside down', 180, 2, 22]]) {
   test(`a phone held ${name} works too, with its rotation locked`, () => {
     const { image } = shot(beside(250), { roll: (degrees * Math.PI) / 180, size: quarter === 2 ? [W, H] : [H, W] });
     let state = newLook(), live = newMatch(), marks = null;
@@ -189,6 +189,24 @@ for (const [name, degrees, quarter, looks] of [['on its left side', -90, 3, 14],
     assert.ok(seenCount(live) >= (degrees === 60 ? 9 : 11), `${seenCount(live)} seen`);
   });
 }
+
+test('finds the field on a computer screen too, where everything is pale and the gray floor is bluish and nearly white', () => {
+  for (const degrees of [110, 190, 290]) {
+    const { image, camera } = shot(beside(degrees, 1400, 2000)), filmed = onScreen(image, { light: [4, 7, 20] });
+    assert.equal(settle(filmed, 2), null, 'these colors are too pale to find it');
+    let state = newLook(), look;
+    for (let i = 0; i < 3 && !look?.reading; i++) { look = takeLook(state, filmed); ({ state } = look); }
+    assert.ok(look.reading, `lost at ${degrees} degrees`);
+    const off = worst(camera, look.reading.camera, filmed);
+    assert.ok(off < LIMIT, `off by ${off}`);
+    // From then on it's followed like any other field, and what's on it is read right.
+    let live = newMatch();
+    for (let i = 0; i < 4; i++) { look = takeLook(state, filmed); ({ state } = look); live = addLook(live, look.reading, i * 300); }
+    for (const [id, { value }] of Object.entries(live.goals)) if (value) assert.ok(sameCount(value, match.stacks[id]), `${id} at ${degrees} degrees: ${value}`);
+    for (const [q, { value }] of Object.entries(live.toggles)) if (value) assert.equal(value, match.toggles[q], q);
+    assert.ok(seenCount(live) >= 10, `${seenCount(live)} seen at ${degrees} degrees`);
+  }
+});
 
 test('says where to draw on the picture', () => {
   const { image, camera } = shot(beside(250));

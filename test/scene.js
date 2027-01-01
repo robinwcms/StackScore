@@ -32,6 +32,7 @@ function stackOn(kind, r) {
   for (let i = 0; i < pins; i++) {
     let [low, high] = r.pick([['red', 'yellow'], ['blue', 'yellow'], ['yellow', 'yellow'], ['red', 'blue']]);
     if (r.chance(0.5)) [low, high] = [high, low];
+    if (!i && (kind === 'center' || kind === 'neutral')) low = high = 'yellow'; // these goals start with one
     if (i) { if (r.chance(0.5)) halves[halves.length - 1] = 'hidden'; else low = 'hidden'; }
     halves.push(low, high);
   }
@@ -39,7 +40,7 @@ function stackOn(kind, r) {
 }
 
 /**
- * robots: where they stand, as [x, y, alliance]. cups: standing on the floor with a pin in them, as [x, y, color].
+ * robots: where they stand, as [x, y, alliance]. cups: standing on the floor, as [x, y, the color of the pin in it, or null].
  * stacks and toggles replace the ones that were rolled. A half that is null in a stack leaves a gap, 'washed' is one that daylight has made nearly
  * white, and 'dim' is something only a little darker than the floor. tape: false for a practice field without lines.
  * room: the color of the floor around the field. shade: how bright the field itself is, 1 is normal.
@@ -161,7 +162,7 @@ export function film(match, camera, width, height) {
     const c = Math.cos(turn), s = Math.sin(turn);
     for (const [dx, dy, w, d, low, high, paint] of [...parts, ...plates]) box(x + dx * c - dy * s, y + dx * s + dy * c, turn, w, d, low, high, PAINT[paint] ?? paint);
   }
-  for (const [x, y, color] of match.cups) { cone(vec(x, y, 0), vec(x, y, 140), 36, 36, PAINT.hidden); cone(vec(x, y, 140), vec(x, y, 200), 25, 18, PAINT[color]); }
+  for (const [x, y, color] of match.cups) { cone(vec(x, y, 0), vec(x, y, 140), 36, 36, PAINT.hidden); if (color) cone(vec(x, y, 140), vec(x, y, 200), 25, 18, PAINT[color]); }
   for (const id of GOAL_IDS) {
     const { x, y, height: rim, kind } = GOALS[id], body = PAINT[kind] ?? PAINT.black, at = (z) => vec(x, y, z);
     cone(at(0), at(rim * 0.6), 78, 74, body); cone(at(rim * 0.6), at(rim), 60, 44, body);
@@ -184,6 +185,23 @@ export function film(match, camera, width, height) {
     }
   }
   return { width, height, data };
+}
+
+/**
+ * What a phone sees when it films a picture from a screen: pale, and a bit soft. When the phone isn't straight in front of it, everything leans and looks too tall.
+ * light: how brightly the screen shines, for each color. From about 5 the gray floor is nearly as bright as white.
+ */
+export function onScreen({ width, height, data }, { lean = 0, tall = 1, light = [3.1, 3.1, 3.1] } = {}) {
+  const out = new Uint8ClampedArray(data.length).fill(255), glow = light.map((k) => Array.from({ length: 256 }, (_, v) => 255 * (0.12 + 0.88 * (1 - Math.exp(-k * (v / 255) ** 1.5)))));
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const up = (y - height / 2) / tall, from = [Math.round(x + lean * up), Math.round(height / 2 + up)], sum = [0, 0, 0];
+    for (const [dx, dy] of [[0, 0], [-2, 0], [2, 0], [0, -2], [0, 2], [-1, -1], [1, 1], [-1, 1], [1, -1]]) {
+      const at = (Math.min(Math.max(from[1] + dy, 0), height - 1) * width + Math.min(Math.max(from[0] + dx, 0), width - 1)) * 4;
+      for (let k = 0; k < 3; k++) sum[k] += glow[k][data[at + k]] / 9;
+    }
+    out.set(sum, (y * width + x) * 4);
+  }
+  return { width, height, data: out };
 }
 
 /** The gray tiles with their tape, and the floor and wall of the room around them. */

@@ -99,20 +99,22 @@ test('a goal that may be empty changes nothing from close by, and says to look f
   assert.deepEqual(goal(show(m.setStack(m.newMatch(), TALL, 'red1Alliance'), close)), [TALL, null]);
 });
 
-test('a black goal can only be empty in practice', () => {
-  const empty = { center: clear([], { note: 'No pins found, but this goal starts with one', confidence: 0.4 }) };
-  assert.equal(show(m.newMatch(), empty).goals.center.value, null);
-  let match = m.newMatch();
-  for (let i = 0; i < 4; i++) match = m.addLook(match, { goals: empty, toggles: {} }, i * 300, true);
-  assert.deepEqual(match.goals.center.value, []);
+test('a black goal can only be empty, or hold a red or blue pin alone, in practice', () => {
+  for (const halves of [[], ['red']]) {
+    const look = { center: clear(halves, { note: 'No yellow pin found, but this goal starts with one', confidence: 0.4 }) };
+    assert.equal(show(m.newMatch(), look).goals.center.value, null);
+    let match = m.newMatch();
+    for (let i = 0; i < 4; i++) match = m.addLook(match, { goals: look, toggles: {} }, i * 300, true);
+    assert.deepEqual(match.goals.center.value, halves);
+  }
 });
 
-test('switching from practice to a match looks again at black goals the camera called empty', () => {
-  const empty = clear([], { note: 'No pins found, but this goal starts with one', confidence: 0.4 });
+test('switching from practice to a match looks again at black goals where the camera saw no yellow pin', () => {
+  const look = (halves) => clear(halves, { note: 'No yellow pin found, but this goal starts with one', confidence: 0.4 });
   let match = m.newMatch();
-  for (let i = 0; i < 4; i++) match = m.addLook(match, { goals: { center: empty, red1Neutral: empty, blue1Neutral: clear(TALL), red1Alliance: clear([]) }, toggles: {} }, 0, true);
+  for (let i = 0; i < 4; i++) match = m.addLook(match, { goals: { center: look([]), red1Neutral: look([]), red2Neutral: look(['blue']), blue1Neutral: clear(TALL), red1Alliance: clear([]) }, toggles: {} }, 0, true);
   const real = m.forMatch(m.setStack(match, [], 'red1Neutral'));
-  assert.equal(real.goals.center.value, null);
+  assert.deepEqual([match.goals.red2Neutral.value, real.goals.red2Neutral.value, real.goals.center.value], [['blue'], null, null]);
   assert.deepEqual(real.goals.red1Neutral.value, [], 'entered by hand, so it stays');
   assert.deepEqual([real.goals.blue1Neutral.value, real.goals.red1Alliance.value], [TALL, []]);
 });

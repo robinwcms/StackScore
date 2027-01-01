@@ -42,7 +42,7 @@ export function Start() {
       </section>
       <section class="card">
         <h2>No field around?</h2>
-        <p class="muted">Play a match video on a computer and point your phone at the screen. Hold it sideways, so the field fills the picture.</p>
+        <p class="muted">Play a match video on a computer and point your phone at the screen. Hold it sideways and straight in front of the screen, so the field fills the picture.</p>
       </section>
 
       <footer class="muted small">

@@ -1,10 +1,10 @@
 // Reads a made-up match (see scene.js) from many sides, and compares with what is really on the field.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BEHIND, MAYBE_EMPTY, STEEP, readField } from '../js/core/analyzer.js';
+import { MAYBE_EMPTY, STEEP, readField } from '../js/core/analyzer.js';
 import { GOALS, GOAL_IDS, QUADRANTS, outward, toggleSides } from '../js/core/field.js';
 import { sameCount } from '../js/core/scoring.js';
-import { FACES_OUT, cameraAt, film, makeMatch, sideOf } from './scene.js';
+import { FACES_OUT, cameraAt, film, makeMatch, onScreen, sideOf } from './scene.js';
 
 const W = 960, H = 720;
 const read = (match, eye, aim = { x: 0, y: 0, z: 100 }, size = [W, H]) => {
@@ -53,6 +53,21 @@ for (const quadrant of QUADRANTS) {
     }
   });
 }
+
+test('toggles that a lamp has made nearly white are still read', () => {
+  const match = makeMatch(2), seen = [];
+  for (const step of [0, 3, 6, 9]) {
+    const camera = cameraAt(around(step), { x: 0, y: 0, z: 100 }, { width: W, height: H, lens: 0.65 }), image = film(match, camera, W, H), { data } = image;
+    // Strong colors go halfway to white here, and black is as dark as in a real picture.
+    for (let i = 0; i < data.length; i += 4) {
+      const color = [0, 1, 2].map((k) => Math.max(0, (data[i + k] - 50) * 1.24)), high = Math.max(...color), strong = high > 90 && high - Math.min(...color) > 0.45 * high;
+      color.forEach((v, k) => { data[i + k] = strong ? (v + 255) / 2 : v; });
+    }
+    const { toggles } = readField(image, camera);
+    for (const q of QUADRANTS) if (toggles[q].confidence >= 0.5) seen.push(toggles[q].color === match.toggles[q]);
+  }
+  assert.ok(seen.length >= 14 && seen.every((right) => right), `${seen.filter((right) => right).length} right of ${seen.length} read`);
+});
 
 test('in bright light, with washed-out colors and light gray cups, stacks are still read right', () => {
   const wrong = [];
@@ -112,30 +127,67 @@ test('straight from above, the top of a stack hides the rest, so nothing is read
 });
 
 test('what stands behind a goal is not part of its stack', () => {
-  // Before each match there is a row of cups behind this goal. From low down on the other side they show up right above it.
-  const cups = [-690, -600, -510].map((x) => [x, -1700, 'yellow']), match = makeMatch(1, { stacks: { red2Alliance: ['yellow'], blue2Neutral: ['yellow'] }, cups });
-  // Then it either sees that they are behind it, or says that it can't tell.
-  const notes = [-350, -250, -150, 0].map((side) => {
-    const { halves, note } = read(match, ...at('red2Alliance', -2400, 800, side)).goals.red2Alliance;
-    assert.ok(note === BEHIND || halves.join() === 'yellow', `${halves}: ${note}`);
-    return note;
-  });
-  assert.ok(notes.includes(BEHIND) && notes.includes(null), notes.join());
+  // Before each match there is a row of cups behind this goal, with a pin in the middle one. From low down on the other side they show up right above it.
+  const row = [[-690, -1700, null], [-600, -1700, 'yellow'], [-510, -1700, null]], match = makeMatch(1, { stacks: { red2Alliance: ['yellow'], blue2Neutral: ['yellow'] }, cups: row });
+  const seen = [-350, -250, -150, -50, 50].map((side) => read(match, ...at('red2Alliance', -2400, 800, side)).goals.red2Alliance);
+  assert.deepEqual(seen.map(({ halves }) => halves.join()), Array(5).fill('yellow'));
+  // Where that row is exactly behind it, a person should look.
+  assert.ok(seen.some(({ note }) => note === null) && seen.some(({ note }) => note === 'Colors were hard to read'), seen.map(({ note }) => note).join());
+  // People set these rows up by hand, so one can stand a good bit to the side of its goal.
+  const aside = makeMatch(1, { stacks: { red2Alliance: ['yellow'] }, cups: row.map(([x, y, pin]) => [x + 110, y, pin]) });
+  for (const side of [-480, -400]) for (const high of [900, 1000]) assert.deepEqual(read(aside, ...at('red2Alliance', -2400, high, side)).goals.red2Alliance.halves, ['yellow'], `from ${side}, ${high}`);
+  // The same goes for the stack of another goal.
+  const tall = ['yellow', 'hidden', 'red', 'hidden', 'yellow', 'hidden', 'blue'], two = makeMatch(1, { stacks: { center: ['yellow'], blue2Alliance: tall } });
+  for (const z of [1500, 1700, 1900]) assert.deepEqual(read(two, { x: -1500, y: -3000, z }).goals.center.halves, ['yellow'], `from ${z}`);
   // And nothing can hang in the air above an empty goal.
   assert.deepEqual(read(makeMatch(1, { stacks: { red2Alliance: [null, null, 'blue', 'blue'] } }), ...at('red2Alliance', 1500, 1600)).goals.red2Alliance.halves, []);
 });
 
+test('tall stacks are read right when a phone films them from a screen, where everything is pale and may lean', () => {
+  const stacks = {
+    red2Alliance: ['yellow', ...Array(5).fill(['hidden', 'red']).flat()], red1Alliance: ['hidden', 'yellow', 'yellow', 'hidden', 'hidden', 'yellow', 'yellow', 'hidden', 'yellow'],
+    blue1Alliance: ['yellow', 'hidden', 'blue', 'hidden', 'blue', 'hidden', 'blue'], blue2Alliance: ['hidden', 'blue', 'hidden', 'blue', 'hidden', 'blue', 'yellow'],
+  };
+  const match = makeMatch(1, { stacks, glare: true }), [width, height] = [W, H], wrong = [];
+  for (const [id, stack] of Object.entries(stacks)) for (const [away, high, side] of [[2700, 2200, 0], [2500, 1700, 500]]) {
+    const camera = cameraAt(...at(id, away, high, side), { width, height, lens: 0.65 }), image = film(match, camera, width, height);
+    for (const [lean, tall] of [[0, 1], [0.08, 1.08], [-0.1, 1.05]]) {
+      const { halves, confidence } = readField(onScreen(image, { lean, tall }), camera).goals[id];
+      if (!sameCount(halves, stack) || confidence < 0.4) wrong.push(`${id} from ${away}, ${high}, leaning ${lean}: ${halves} ${confidence}`);
+    }
+  }
+  assert.ok(wrong.length <= 1, `of 24: ${wrong}`);
+});
+
+test("a stack that is taller than the app can count doesn't stop it from reading", () => {
+  const match = makeMatch(1, { stacks: { red2Alliance: Array(11).fill(['yellow', 'hidden']).flat() } });
+  const [eye, aim] = at('red2Alliance', -3000, 1700), { goals } = read(match, eye, { ...aim, z: 900 }, [W, 1280]);
+  assert.ok(goals.red2Alliance.halves.length >= 19, `${goals.red2Alliance.halves.length} halves`);
+});
+
 test("a tall stack isn't taken for an empty goal when daylight has washed out its colors", () => {
-  const match = makeMatch(1, { stacks: { red1Alliance: ['hidden', 'washed', 'hidden', 'washed', 'hidden', 'washed'] } });
+  const stack = ['hidden', 'washed', 'hidden', 'washed', 'hidden', 'washed'], match = makeMatch(1, { stacks: { red1Alliance: stack } });
   for (const [away, high, side] of [[1900, 1300, 500], [1500, 1600, 0], [2300, 1500, 0]]) {
     const { halves, note, confidence } = read(match, ...at('red1Alliance', away, high, side)).goals.red1Alliance;
-    assert.ok(note === 'Colors were hard to read' && confidence < 0.4, `from ${away}, ${high}: ${halves} ${note} ${confidence}`);
+    assert.ok(note === 'Colors were hard to read' && (confidence < 0.4 || halves.length >= stack.length), `from ${away}, ${high}: ${halves} ${note} ${confidence}`);
   }
 });
 
-test('a pin on top is part of the stack only when the cup it stands in looks dark', () => {
-  const [eye, aim] = at('red2Neutral', 1900, 1300, 500), note = (cup) => read(makeMatch(1, { stacks: { red2Neutral: ['yellow', cup, 'yellow'] } }), eye, aim).goals.red2Neutral.note;
-  assert.deepEqual([note('hidden'), note('dim')], [null, BEHIND]);
+test('a red or blue pin alone in a black goal can only be practice, because these goals start with a yellow one', () => {
+  const [eye, aim] = at('red2Neutral', 1900, 1300, 500);
+  for (const pin of ['red', 'blue', 'yellow']) {
+    const { halves, note, confidence } = read(makeMatch(1, { stacks: { red2Neutral: [pin] } }), eye, aim).goals.red2Neutral;
+    assert.deepEqual([halves, note, confidence >= 0.4], [[pin], pin === 'yellow' ? null : 'No yellow pin found, but this goal starts with one', true]);
+  }
+});
+
+test('a pin that seems to float above a stack makes its reading unsure', () => {
+  const [eye, aim] = at('red2Neutral', 1900, 1300, 500), goal = (cup) => read(makeMatch(1, { stacks: { red2Neutral: ['yellow', cup, 'yellow'] } }), eye, aim).goals.red2Neutral;
+  assert.deepEqual([goal('hidden').halves, goal('hidden').note], [['yellow', 'hidden', 'yellow'], null]);
+  // The dark half of a cup can look quite light, but it can't be missing.
+  const { halves, confidence } = goal('dim');
+  assert.ok(sameCount(halves, ['yellow', 'hidden', 'yellow']) && confidence >= 0.4, `${halves} ${confidence}`);
+  assert.equal(goal('clear').note, 'Colors were hard to read');
 });
 
 test('a goal right behind another one, or behind a robot, is blocked', () => {
@@ -144,4 +196,14 @@ test('a goal right behind another one, or behind a robot, is blocked', () => {
   assert.deepEqual([row.blue1Neutral.halves, row.blue1Neutral.note, row.red1Neutral.note, row.red1Neutral.confidence], [['yellow'], null, BLOCKED, 0]);
   const match = makeMatch(1, { stacks: { blue1Alliance: ['blue'] }, robots: [[1500, 750, 'red']] });
   assert.equal(read(match, { x: 3200, y: 1600, z: 1500 }).goals.blue1Alliance.note, BLOCKED);
+});
+
+test('a tall stack still counts when the wall hides the goal under it, but it has to be checked', () => {
+  const stack = ['yellow', 'hidden', 'red', 'hidden', 'red'], [eye, aim] = at('red2Alliance', 2200, 900, 200), note = (halves) => {
+    const goal = read(makeMatch(1, { stacks: { red2Alliance: halves } }), eye, aim).goals.red2Alliance;
+    return [sameCount(goal.halves, halves), goal.note];
+  };
+  assert.deepEqual(note(stack), [true, 'Colors were hard to read']);
+  // One pin, with no trace of a goal, could be anything.
+  assert.equal(note(['yellow'])[1], 'Something may be blocking this goal');
 });

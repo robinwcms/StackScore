@@ -1,21 +1,31 @@
 // One look through the camera: find the field, read what is on it, and say where in the picture it is.
 import { readField } from './analyzer.js';
 import { vec } from './camera.js';
+import { cleared } from './colors.js';
 import { GOALS, GOAL_IDS, QUADRANTS, SIZE, outward } from './field.js';
 import { newTrack, track } from './finder.js';
 import { robotsSeen } from './match.js';
 
-/** quarter: how many quarter turns clockwise put the camera picture upright. lost: looks in a row without the field. */
-export const newLook = () => ({ track: newTrack(), quarter: 0, lost: 0 });
+/**
+ * quarter: how many quarter turns clockwise put the camera picture upright. lost: looks in a row without the field.
+ * clear: whether the field was found with the colors of the picture taken back to normal, see cleared(). other: where the search without that is, or with it.
+ */
+export const newLook = () => ({ track: newTrack(), other: newTrack(), clear: false, quarter: 0, lost: 0 });
 
 /** Returns { state, reading, marks }. reading and marks are null when the phone doesn't know where it is, and then nothing may change. */
-export function takeLook({ track: before, quarter, lost }, image) {
+export function takeLook({ track: main, other, clear, quarter, lost }, image) {
+  // While it's lost, every third look is with the colors taken back to normal. On a computer screen the field can't be found without that.
+  // Once it's found that way, it's the other way around.
+  const { last } = main, swap = !last && lost % 3 === 1, tries = swap ? other.missed : main.missed;
   // A phone held sideways with its rotation locked sends pictures that lie on their side. While it's lost, try that now and then, and also upside down.
-  const side = lost % 4 === 3 ? [0, 1, 3, 2].filter((q) => q !== quarter)[(lost >> 2) % 3] : quarter;
-  const picture = side ? turned(image, side) : image, { place, state: after } = track(before, picture);
-  if (!place) return { state: { track: after, quarter, lost: after.last ? 0 : lost + 1 }, reading: null, marks: null };
+  const side = !last && tries % 4 === 3 ? [0, 3, 1, 2].filter((q) => q !== quarter)[(tries >> 2) % 3] : quarter;
+  const picture = side ? turned(image, side) : image, colors = swap !== clear ? cleared(picture, { camera: last?.exact, second: (tries >> 3) % 2 === 1 }) : picture;
+  const { place, state: after } = track(swap ? other : main, colors);
+  if (!place && !after.last) return { state: { ...(swap ? { track: main, other: after } : { track: after, other }), clear, quarter, lost: lost + 1 }, reading: null, marks: null };
+  const state = { track: after, other: newTrack(), clear: swap !== clear, quarter: place ? side : quarter, lost: 0 };
+  if (!place) return { state, reading: null, marks: null };
   const reading = readField(picture, place.exact);
-  return { state: { track: after, quarter: side, lost: 0 }, reading, marks: { ...marksFor(reading.camera, picture), quarter: side } };
+  return { state, reading, marks: { ...marksFor(reading.camera, picture), quarter: side } };
 }
 
 /** The picture turned clockwise by one, two or three quarters. */

@@ -13,7 +13,7 @@ It runs in the browser, on the phone itself. Camera pictures never leave it, and
 5. When time is up, show it the Midfield. It counts the robots parked there, or you tap **0**, **1** or **2** for each alliance yourself. The center goal's yellow pins follow right away.
 6. Press **Finish** before anyone picks up a robot, and check what the score sheet asks about.
 
-To try it without a field, play a match video on a computer and point your phone at the screen.
+To try it without a field, play a match video on a computer and point your phone at the screen. Hold it sideways and straight in front of the screen, so the field fills the picture. The bigger the stacks are, the better it reads them.
 
 - **It keeps its own copy of the field.** The copy starts at 0 to 0 and the score always comes from it. Whatever is out of view, blocked or unclear keeps its last value.
 - **Nothing is added up.** Seeing a goal or toggle again replaces its value, so new pins, removed pins and flipped toggles are all picked up.
@@ -42,8 +42,10 @@ Turn on **Practice or skills run** if black goals can be empty. In a match they 
 | Up to 4 times a second, take a picture and hand it to a worker, so the screen never freezes | `js/live.js`, `js/live-worker.js` |
 | Work out where the phone is from the colors and spacing of the goals, with no AI model and no motion sensor | `js/core/finder.js` |
 | Get that place exact, and check that it's the right one, from the goals and the white tape on the floor | `js/core/place.js` |
-| Read the strip of pixels above each goal, and match it against stacks that can really be built | `js/core/analyzer.js`, `js/core/strip.js`, `js/core/decoder.js` |
-| Leave out what only stands behind a stack, such as the cups along the walls | `js/core/behind.js` |
+| Take the pale colors of a filmed screen or a very bright room back to normal | `js/core/colors.js` |
+| Follow each stack up from its goal, half a pin at a time, and match it against stacks that can really be built | `js/core/analyzer.js`, `js/core/stack.js`, `js/core/decoder.js` |
+| Tell the halves of pins and cups apart by their color and what's around them, with a small neural network (1,508 numbers) that was trained on match pictures | `js/core/strip.js`, `js/core/halves.js` |
+| Leave out what only stands behind a stack, such as another goal or the cups along the walls | `js/core/behind.js` |
 | Read the toggles. From the sides it can see, it works out which color faces into the field | `js/core/toggles.js` |
 | Find the robots on the floor and follow them. People and screens in front of the field don't count, and license plates give the alliance | `js/core/robots.js` |
 | Update the app's copy of the field when enough looks agree | `js/core/match.js` |
@@ -53,23 +55,27 @@ There is nothing to build and nothing to install. It's plain JavaScript, and [Pr
 
 ## How well it reads
 
-**It hasn't been tried on a real field with a real phone yet.** So far it has been tested on still pictures from match videos, and on drawn matches where the right answer is known.
+**It hasn't been tried on a real field yet.** So far it has been tested with one iPhone in front of a match video, on still pictures from match videos, and on drawn matches where the right answer is known.
 
 | Test | Goals | Toggles |
 |---|---|---|
-| 35 pictures from 15 YouTube videos it had never seen | 202 of 267 right, 16 wrong, 49 left out | 111 of 134 right, 23 left out |
-| 43 pictures from 27 videos that were used to build it | 296 of 323 right, 1 wrong, 26 left out | 143 of 152 right, 9 left out |
-| A simulated phone turning across 12 of those for 15 seconds, once upright and once sideways | 184 of 202 right, 2 wrong, 16 left out | 89 of 96 right, 7 left out |
-| 12 simulated walks around a drawn field, with robots driving, and pins and toggles changing halfway | 102 of 108 right, 5 wrong, 1 left out | 48 of 48 right |
-| 192 drawn views from all around the field, at the height of a person | 1,664 of 1,728 right, 8 wrong, 56 left out | 741 of 768 right, 27 left out |
+| 13 pictures from 6 YouTube videos it had never seen | 85 of 98 right, 1 wrong, 12 left out | 40 of 44 right, 4 left out |
+| The same pictures filmed from a screen by a simulated phone, once upright and once sideways | 107 of 129 right, 3 wrong, 19 left out | 47 of 56 right, 9 left out |
+| 124 pictures from 79 videos that were used to build it | 776 of 917 right, 14 wrong, 127 left out | 261 of 276 right, 15 left out |
+| The same pictures filmed from a screen, once upright and once sideways | 1,231 of 1,533 right, 18 wrong, 284 left out | 375 of 473 right, 3 wrong, 95 left out |
+| A simulated phone turning across 12 of those for 15 seconds, once upright and once sideways | 193 of 202 right, 1 wrong, 8 left out | 95 of 96 right, 1 left out |
+| 12 simulated walks around a drawn field, with robots driving, and pins and toggles changing halfway | 104 of 108 right, 4 wrong | 48 of 48 right |
+| 192 drawn views from all around the field, at the height of a person | 1,678 of 1,728 right, 15 wrong, 35 left out | 740 of 768 right, 28 left out |
 
 A goal counts as right when its red, blue and yellow counts are all right. Left out is the safe kind of miss: the app says it can't read it yet and asks for another look.
 
-- **The first row is the one to go by.** Those videos were kept aside, and this is what the app read on its first try. Most of the 16 mistakes came from something right behind a stack, and three from daylight that washed out the yellow.
-- **Any side, any way to hold it.** Of 148 YouTube pictures that show most of a field, it found the field in 138, and never in the wrong place. Most of those cameras stood at the two sides without drivers, the others behind the drivers, at the corners and above the field, from half a meter to 4.6 meters high. Turned to other angles, some upside down, all 43 pictures of the second row were still found after 24 looks at most, about 6 seconds.
-- **Any light, within reason.** Bright rooms and dim fields work. A field that is nearly dark doesn't.
+- **The first two rows are the ones to go by.** Those videos were kept aside, and nothing was trained on them. One more picture from them isn't counted, because it led to a fix. Each of the 124 others was read without what the app had learned from its own video. Their toggles are only counted on 78 of them.
+- **Tall stacks are harder.** The pictures show 192 stacks of three pins or more. It read 176 of them right and 4 wrong, and left 12 out. On the simulated screen it read 277 of 307 right and 12 wrong. Something right behind a stack can still fool it, and so can a screen seen at a slant.
+- **A screen is harder than a field.** It found the field in 16 of 26 filmed pictures in the second row and in 202 of 248 in the fourth, and only those are counted. Hold the phone sideways and straight in front of the screen.
+- **Any side, any way to hold it.** It found the field in 159 YouTube pictures, always in the right place. It missed 13 others that show most of one, often because people, a countdown or an ad covered a part of it. Most of those cameras stood at the two sides without drivers, the others behind the drivers, at the corners and above the field, from half a meter to 4.6 meters high. Turned to other angles, some upside down, all 43 pictures it was tried on were still found after 36 looks at most, about 9 seconds.
+- **Any light, within reason.** Bright rooms and dim fields work. Strongly colored light doesn't always.
 - **It isn't fooled easily.** 72 close-ups of robots and 50 pictures without an Override field never made it read anything.
-- **Robots are harder.** The number in the Midfield was right in 35 of 38 pictures and at the end of 9 of the 12 walks. That's why it asks, and why you can tap the numbers yourself.
+- **Robots are harder too.** The number in the Midfield was right in 35 of 38 pictures and at the end of 10 of the 12 walks. That's why it asks, and why you can tap the numbers yourself.
 
 The right answers for the pictures were read by eye, so a few could be off. Compare each goal with the field before trusting a close score.
 
@@ -93,7 +99,7 @@ The site keeps a copy of itself on each phone, so it opens without a connection.
 | To change | Edit |
 |---|---|
 | Points, after a manual update | `POINTS` in `js/core/scoring.js` |
-| How colors are told apart | `tint` in `js/core/colors.js` |
+| How colors are told apart | `tint` in `js/core/colors.js`. The numbers in `js/core/halves.js` can't be changed by hand |
 | How many looks a change needs | `LOOKS` in `js/core/match.js`. Fewer looks means more mistakes |
 | Screens and wording | `js/views` |
 | Colors and layout | `style.css` |
@@ -106,7 +112,7 @@ To try it on a computer with a webcam, run this in the folder and open http://lo
 python3 -m http.server
 ```
 
-With Node.js 22 or newer, `npm test` checks the rules, the reading, the live camera's logic, the saved match, and that visitors get new versions. It draws its own matches (`test/scene.js`) and films them from every side.
+With Node.js 22 or newer, `npm test` checks the rules, the reading, the live camera's logic, the saved match, and that visitors get new versions. It draws its own matches (`test/scene.js`) and films them from every side, and also from a screen.
 
 ## Credits
 

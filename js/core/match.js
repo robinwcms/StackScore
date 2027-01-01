@@ -49,7 +49,7 @@ export const cameraWasUsed = (match) => spotsOf(match).some((spot) => spot.seenA
 
 const pins = (halves) => halves.filter((h) => h !== 'hidden').length;
 // What the reader says, see readGoal() and readToggle() in analyzer.js.
-const BLOCKED = 'Something may be blocking this goal', NO_PINS = 'No pins found, but this goal starts with one', HARD = 'Colors were hard to read', OUTSIDE = 'Seen from outside the wall';
+const BLOCKED = 'Something may be blocking this goal', NO_YELLOW = 'No yellow pin found, but this goal starts with one', HARD = 'Colors were hard to read', OUTSIDE = 'Seen from outside the wall';
 const MAYBE_EMPTY = 'An empty goal looks the same from here', BEHIND = 'Something behind it looks like part of its stack', STEEP = 'The top hides the rest from this high up';
 /** What a person hears about a goal that never had a clear look. */
 const UNSURE = 'Hard to read from here';
@@ -84,7 +84,7 @@ function lookAtGoal(spot, { halves, confidence, note, room }, now, practice) {
   if (note === BEHIND) return waitFor(spot, 'Something is right behind it. Move a bit to the side');
   if (note === STEEP) return waitFor(spot, 'Look at it from farther away');
   // Unreadable says nothing about the goal. Keep what we had.
-  if (confidence < 0.4 || !(note === null || note === HARD || (practice && note === NO_PINS))) return spot;
+  if (confidence < 0.4 || !(note === null || note === HARD || (practice && note === NO_YELLOW))) return spot;
   const old = spot.value, fewer = old !== null && pins(halves) < pins(old);
   // The top has to be in the picture too. A stack cut off by the edge looks like a shorter one, and up to two halves
   // in a row can be hidden inside cups, so only three clear ones show that nothing comes after them.
@@ -151,10 +151,11 @@ const change = (match, kind, id, spot) => ({ ...match, [kind]: { ...match[kind],
 /** Forgets a spot, so the next clear looks fill it in again. kind: 'goals' or 'toggles'. */
 export const lookAgain = (match, kind, id) => change(match, kind, id, blank);
 
-/** For switching from practice to a match, where a black goal always holds a pin: looks again at the ones the camera called empty. */
+/** For switching from practice to a match, where a black goal always starts with a yellow pin: looks again where the camera saw none, see NO_YELLOW. */
 export const forMatch = (match) => GOAL_IDS.reduce((next, id) => {
   const { value, handling } = match.goals[id], black = GOALS[id].kind === 'neutral' || GOALS[id].kind === 'center';
-  return black && value?.length === 0 && handling !== 'edited' ? lookAgain(next, 'goals', id) : next;
+  const none = value !== null && (!value.length || (value.length === 1 && (value[0] === 'red' || value[0] === 'blue')));
+  return black && none && handling !== 'edited' ? lookAgain(next, 'goals', id) : next;
 }, match);
 
 // Changes by hand
