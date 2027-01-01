@@ -49,7 +49,8 @@ Turn on **Practice or skills run** if black goals may start without their yellow
 | Tell the halves of pins and cups apart by their color and what's around them, with a small neural network (1,925 numbers) that was trained on match pictures | `js/core/strip.js`, `js/core/halves.js` |
 | Leave out what only stands behind a stack, such as another goal or the cups along the walls | `js/core/behind.js` |
 | Read the toggles. From the sides it can see, it works out which color faces into the field | `js/core/toggles.js` |
-| Find the robots on the floor and follow them. People and screens in front of the field don't count, and license plates give the alliance | `js/core/robots.js` |
+| Find the robots with another small network (13,507 numbers), trained on pictures of matches, so it can tell them from people, piles of pins and each other | `js/core/spots.js`, `js/core/robotnet.js` |
+| Follow them, see who stands in the Midfield, and read their alliance from their license plates | `js/core/robots.js` |
 | Update the app's copy of the field when enough looks agree | `js/core/match.js` |
 | Score that copy with the rules in the Game Manual | `js/core/scoring.js` |
 
@@ -77,7 +78,7 @@ A goal counts as right when its red, blue and yellow counts are all right. Left 
 - **Any side, any way to hold it.** It found the field in 159 YouTube pictures, always in the right place. It missed 13 others that show most of one, often because people, a countdown or an ad covered a part of it. Most of those cameras stood at the two sides without drivers, the others behind the drivers, at the corners and above the field, from half a meter to 4.6 meters high. Turned to other angles, some upside down, all 43 pictures it was tried on were still found after 36 looks at most, about 9 seconds.
 - **Any light, within reason.** Bright rooms and dim fields work. Strongly colored light doesn't always.
 - **It isn't fooled easily.** 72 close-ups of robots and 50 pictures without an Override field never made it read anything.
-- **Robots are harder too.** The number in the Midfield was right in 35 of 38 pictures and at the end of 10 of the 12 walks. That's why it asks, and why you can tap the numbers yourself.
+- **Robots are harder too.** In 97 pictures it's clear how many stand in the Midfield. The app's number was right in 96 of them, and in 264 of 270 when they were filmed from a screen. Where at least one stood there, it was 20 of 21 and 58 of 60. Each picture was read without what the app had learned from its own event. In the walks, the number was right at the end of 10 of 12. Robots that hide each other, stand right next to each other or only just reach over the line can still fool it. That's why it asks, and why you can tap the numbers yourself.
 
 The right answers for the pictures were read by eye, so a few could be off. Compare each goal with the field before trusting a close score.
 

@@ -12,14 +12,14 @@ const show = (match, goals, toggles = {}, times = 10) => {
   return match;
 };
 /** What the camera sees with robots standing at these places on a bare floor: [x, y, 'red' or 'blue' or null when it can't tell]. */
-const withRobots = (...places) => {
-  const busy = Float32Array.from({ length: 120 * 120 }, (_, cell) => {
-    const x = (cell % 120) * 30 - 1785, y = 1785 - Math.floor(cell / 120) * 30;
-    return places.some(([a, b]) => Math.abs(x - a) < 180 && Math.abs(y - b) < 180) ? 1 : 0;
-  });
-  const found = places.map(([x, y, side]) => ({ x, y, sure: 4, red: { red: 3, blue: -3 }[side] ?? 0 }));
-  return { found, floor: { busy, tint: new Uint8Array(120 * 120).fill(4) }, eye: { x: 0, y: -3000, z: 1700 } };
-};
+const withRobots = (...places) => ({
+  found: places.map(([x, y, side]) => ({ x, y, sure: 4, red: { red: 3, blue: -3 }[side] ?? 0 })),
+  eye: { x: 0, y: -3000, z: 1700 },
+  at: (x, y) => {
+    const near = places.find(([a, b]) => Math.hypot(a - x, b - y) < 250);
+    return near ? { x: near[0], y: near[1], sure: 4, hidden: 0 } : { x, y, sure: -9, hidden: 0 };
+  },
+});
 const showRobots = (match, robots, times = 12) => {
   for (let i = 0; i < times; i++) match = m.addLook(match, { goals: {}, toggles: {}, robots }, i * 300);
   return match;

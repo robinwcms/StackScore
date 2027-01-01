@@ -1,9 +1,11 @@
 // Finds the robots, and follows them from one look to the next.
 //
-// Seen from above, the floor is plain gray, and nothing else on it is as big and as busy as a robot.
+// spots.js says how much a place looks like the middle of a robot. A map of the floor from above says which places can be seen at all. It's bare
+// next to a robot and busy where one stands, so it also shows exactly how far a robot is from the edge of the Midfield.
 import { fromLine, vec } from './camera.js';
-import { BLUE, DARK, OUTSIDE, pixelIndex, RED, YELLOW } from './colors.js';
+import { BLUE, pixelIndex, RED } from './colors.js';
 import { GOALS, GOAL_IDS, outward } from './field.js';
+import { Spots } from './spots.js';
 
 // The floor as a map of 30 mm cells, first row at the far wall.
 const CELL = 30, N = 120, HALF = 1800, HIDDEN = -1;
@@ -19,10 +21,13 @@ const SKIP = Uint8Array.from({ length: N * N }, (_, c) => {
   return Math.max(Math.abs(x), Math.abs(y)) > 1770 || GOAL_IDS.some((id) => Math.hypot(x - GOALS[id].x, y - GOALS[id].y) < 95) ? 1 : 0;
 });
 
-/** busy: how much is going on in each cell, from 0 for bare floor to 1, or HIDDEN. tint: its color. goals: what was read on them, because the floor behind a stack can't be seen. */
+/**
+ * busy: how much is going on in each cell, from 0 for bare floor to 1, or HIDDEN. open: the same, but without looking for people in front of it.
+ * goals: what was read on them, because the floor behind a stack can't be seen.
+ */
 function readFloor(image, camera, reader, goals) {
   const { width: w, height: h, data } = image, eye = camera.position, [gr, gg, gb] = reader.gain.map((g) => g / 3 / reader.floor);
-  const busy = new Float32Array(N * N).fill(HIDDEN), tint = new Uint8Array(N * N).fill(OUTSIDE), r = Math.max(1, Math.round(Math.max(w, h) / 640));
+  const busy = new Float32Array(N * N).fill(HIDDEN), r = Math.max(1, Math.round(Math.max(w, h) / 640));
   // A goal outside the picture can hold a stack of any height.
   const stacks = GOAL_IDS.map((id) => ({ x: GOALS[id].x - eye.x, y: GOALS[id].y - eye.y, top: GOALS[id].height + 40 + (goals[id]?.halves.length ?? 14) * 70 }));
   for (let c = 0; c < N * N; c++) {
@@ -42,11 +47,11 @@ function readFloor(image, camera, reader, goals) {
       }
     }
     busy[c] = Math.min(1, Math.max((high - low) / 0.3, (Math.abs(light - 1) - 0.12) / 0.3));
-    tint[c] = reader.tint(at);
   }
   clearTape(busy, image, camera, reader);
+  const open = busy.slice();
   for (const out of Object.values(outward)) hideBehindPeople(busy, image, camera, reader, out);
-  return { busy, tint };
+  return { busy, open };
 }
 
 /** Whether the wall on the phone's side hides the place that is dx and dy away and this high, or the toggle on it. */
@@ -188,39 +193,28 @@ function coveredParts(image, reader, at) {
   return parts.filter(({ from, to }) => to > from || Math.abs(from - 60) < 10); // a single spot is only something in the middle, where screens stand
 }
 
-// How much each thing about a square of floor speaks for a robot on it: how busy it is, how much of it is colorful, dark and plain, how busy it is
-// in front, on the emptier side, on the other side and behind, and how much of it can be seen. Learned from the 135 robots in 43 real match pictures.
-const WEIGHTS = [14.1, -1, 4.3, 5, -3.6, -0.9, -0.2, 2.1, 2.3], START = -15;
-
-/** The square of floor around a place, turned toward the phone. sure is above 0 when a robot is more likely than not. Null where too little of it can be seen, and where it's nearly bare. */
-function squareAt({ busy, tint }, eye, x, y) {
-  const dx = x - eye.x, dy = y - eye.y, away = Math.hypot(dx, dy) || 1, ux = dx / away, uy = dy / away;
-  let all = 0, known = 0, color = 0, dark = 0, plain = 0;
+/**
+ * How much a place looks like the middle of a robot: { sure, x, y, hidden }. sure is above 0 when that's more likely than not, x and y are where the middle
+ * seems to be, and hidden is how much of the floor there is behind people. Null where too little can be seen.
+ */
+function robotAt({ busy, open }, spots, x, y) {
+  const dx = x - spots.eye.x, dy = y - spots.eye.y, away = Math.hypot(dx, dy) || 1, ux = dx / away, uy = dy / away;
+  let all = 0, known = 0, hidden = 0;
   for (let f = -165; f < 180; f += 30) {
     for (let s = -165; s < 180; s += 30) {
       const c = cellAt(x + ux * f - uy * s, y + uy * f + ux * s);
-      if (c < 0 || busy[c] === HIDDEN) continue;
-      known += 1; all += busy[c];
-      if (tint[c] <= YELLOW) color += 1;
-      else if (tint[c] === DARK) dark += 1;
-      else if (busy[c] < 0.25) plain += 1;
+      if (c < 0 || open[c] === HIDDEN) continue;
+      known += 1; all += open[c];
+      if (busy[c] === HIDDEN) hidden += 1;
     }
   }
-  if (known < 50 || all < known * 0.4) return null;
-  const strip = (from, to, left, right) => {
-    let sum = 0, cells = 0;
-    for (let f = from + 15; f < to; f += 30) {
-      for (let s = left + 15; s < right; s += 30) {
-        const c = cellAt(x + ux * f - uy * s, y + uy * f + ux * s);
-        cells += 1;
-        if (c >= 0 && busy[c] !== HIDDEN) sum += busy[c];
-      }
-    }
-    return sum / cells;
-  };
-  const front = strip(-330, -210, -165, 165), left = strip(-120, 120, -330, -240), right = strip(-120, 120, 240, 330), shadow = Math.min(Math.max((200 * away) / eye.z, 60), 600);
-  const found = [all / known, color / known, dark / known, plain / known, front, Math.min(left, right), Math.max(left, right), strip(180, 180 + shadow, -120, 120), known / 144];
-  return { sure: found.reduce((sum, v, i) => sum + v * WEIGHTS[i], START), front };
+  if (known < 20) return null;
+  hidden /= known;
+  if (all < known / 2) return { sure: -9, x, y, hidden }; // mostly bare floor
+  const said = spots.judge(x, y, [known / 144, all / known, hidden]);
+  if (!said) return null;
+  const [sure, right, behind] = said;
+  return { sure, x: x + right * uy + behind * ux, y: y + behind * uy - right * ux, hidden };
 }
 
 /** Whether something this high at place a would cover the floor at place b. */
@@ -229,28 +223,75 @@ export function isBehind(eye, a, b, high) {
   return ahead > 0 && ahead < 170 + (high * away) / eye.z && Math.abs(aside) < 230;
 }
 
+// Places 200 mm apart are looked at, and the middle of a robot is never farther out than 1660 mm. BESIDE: where to look again, next to a place.
+const GRID = 200, FAR = 1660, BESIDE = [[60, 0], [-60, 0], [0, 60], [0, -60]];
+// How far it is from middle to middle when two robots touch.
+const TOUCHING = 410;
+
 /**
  * Finds the robots in one picture. goals: what the reader found on them.
- * Returns { found, floor, eye }. For each one found, x and y are its middle, gap is how far it is from the Midfield (below 0 when part of it is inside),
- * sure is how sure it is there, and red says which alliance it is (above 0 red, below 0 blue).
+ * Returns { found, eye, at }. For each one found, x and y are its middle, gap is how far it is from the Midfield (below 0 when part of it is inside),
+ * sure is how sure it is there, and red says which alliance it is (above 0 red, below 0 blue). at looks at any other place in the same picture, see robotAt().
  */
 export function findRobots(image, camera, reader, goals) {
-  const floor = readFloor(image, camera, reader, goals), eye = camera.position, places = [];
-  for (let x = -1620; x <= 1620; x += 60) {
-    for (let y = -1620; y <= 1620; y += 60) {
-      const square = squareAt(floor, eye, x, y);
-      if (square?.sure > 0.5) places.push({ x, y, ...square });
+  const floor = readFloor(image, camera, reader, goals), eye = camera.position, spots = new Spots(image, camera, reader), at = (x, y) => robotAt(floor, spots, x, y), places = [], robots = [];
+  // The best of a place and others near where it points to.
+  const better = (place, around) => around.reduce((best, [dx, dy]) => {
+    const other = at(clamp(place.x + dx, -FAR, FAR), clamp(place.y + dy, -FAR, FAR));
+    return other?.sure > best.sure ? { ...other, from: place.from } : best;
+  }, place);
+  for (let x = -1600; x <= 1600; x += GRID) {
+    for (let y = -1600; y <= 1600; y += GRID) {
+      const place = at(x, y);
+      // It points to where the middle of the robot is, and from there it can be seen better.
+      if (place?.sure > -3) places.push(better({ ...place, from: { x, y } }, [[0, 0]]));
     }
   }
-  // What seems to stand right behind a robot is its own top, up to 460 mm high, or higher when no floor can be seen in between.
-  const hides = (a, b) => isBehind(eye, a, b, b.front > 0.35 ? 1000 : 460);
-  let robots = [];
-  for (const place of places.sort((a, b) => b.sure - a.sure)) {
-    if (robots.some((r) => Math.hypot(r.x - place.x, r.y - place.y) < 330 || hides(r, place))) continue;
-    robots = [...robots.filter((r) => !hides(place, r)), place];
+  // Whether it's none of the robots found so far. Of two that touch, each can point a bit to the other one. Then it counts how far apart the places themselves are.
+  const isOther = (place) => robots.every((robot) => apart(robot, place) >= 330 || (apart(robot, place) >= 250 && apart(robot, place.from) >= 330));
+  for (let place of places.sort((a, b) => b.sure - a.sure)) {
+    for (let i = 0; i < 2 && place.sure > -1.5 && isOther(place); i++) {
+      const next = better(place, BESIDE);
+      if (next === place) break;
+      place = next;
+    }
+    if (place.sure > 0 && isOther(place)) robots.push(...(asPair(place, robots, at, eye, floor) ?? [place]));
   }
-  robots = robots.map((r) => ({ ...fitSquare(floor, eye, r), sure: r.sure }));
-  return { found: robots.map((r) => ({ ...r, red: allianceOf(r, robots, image, camera, reader, goals) })), floor, eye };
+  moveApart(robots);
+  return { found: robots.map((robot) => ({ ...robot, gap: gapAt(floor, eye, robot), red: allianceOf(robot, robots, image, camera, reader, goals) })), eye, at };
+}
+
+/**
+ * Two robots that touch can look like a single one between them. Then it looks like a robot to the left and to the right of that place as well, and the floor
+ * is covered as far as two robots reach. Returns those two, or null. Only for left and right, because a tall robot always covers the floor behind it.
+ */
+function asPair(place, robots, at, eye, floor) {
+  const dx = place.x - eye.x, dy = place.y - eye.y, away = Math.hypot(dx, dy) || 1, sides = [1, -1].map((side) => [(side * dy) / away, (-side * dx) / away]);
+  const pair = sides.map(([ux, uy]) => at(place.x + (ux * TOUCHING) / 2, place.y + (uy * TOUCHING) / 2)), [a, b] = pair;
+  const wide = sides.every(([ux, uy]) => isCovered(floor, place, ux, uy)), least = wide ? -1 : 0;
+  if (!(a?.sure > least && b?.sure > least) || a.sure + b.sure + (wide ? 2 : 0) <= place.sure || apart(a, b) < 200) return null;
+  moveApart(pair);
+  return pair.some((one) => robots.some((robot) => apart(robot, one) < 300)) ? null : pair;
+}
+
+/** Whether something covers the floor from 215 to 395 mm away from a place. ux and uy: one mm in that direction. */
+function isCovered({ open }, { x, y }, ux, uy) {
+  let all = 0, known = 0;
+  for (let far = 230; far < 395; far += 30) {
+    for (let s = -135; s <= 135; s += 30) {
+      const c = cellAt(x + ux * far - uy * s, y + uy * far + ux * s);
+      if (c >= 0 && open[c] !== HIDDEN) { known += 1; all += open[c]; }
+    }
+  }
+  return known >= 30 && all > 0.6 * known;
+}
+
+/** Robots can't stand in each other, so those that are too close are moved apart. */
+function moveApart(robots) {
+  robots.forEach((a, i) => robots.slice(i + 1).forEach((b) => {
+    const more = Math.max(TOUCHING / apart(a, b) - 1, 0) / 2, mx = (a.x - b.x) * more, my = (a.y - b.y) * more;
+    a.x += mx; a.y += my; b.x -= mx; b.y -= my;
+  }));
 }
 
 // A robot from above, a square of 400 mm. For each way it can be turned: places all over it, and places 60 mm beside it, both as [along the line of sight, across it].
@@ -262,8 +303,8 @@ const HALF_ROBOT = 200, TURNS = [0, 15, 30, 45, 60, 75].map((degrees) => {
   return { c, s, inside, beside };
 });
 
-/** Finds the exact place of a robot: where a square of its size is busy inside and has bare floor beside it. */
-function fitSquare({ busy }, eye, { x, y }) {
+/** How far a robot is from the Midfield, below 0 when part of it is inside. Close to its middle, a square of its size is busy inside and has bare floor beside it. */
+function gapAt({ busy }, eye, { x, y }) {
   const dx = x - eye.x, dy = y - eye.y, away = Math.hypot(dx, dy) || 1, ux = dx / away, uy = dy / away;
   const add = (px, py, places) => {
     let sum = 0;
@@ -278,14 +319,13 @@ function fitSquare({ busy }, eye, { x, y }) {
     const px = x + ux * f - uy * l, py = y + uy * f + ux * l, { inside, beside } = TURNS[turn], value = add(px, py, inside) - 1.5 * add(px, py, beside);
     if (value > best.value) best = { value, f, l, turn, x: px, y: py };
   };
-  for (let turn = 0; turn < 6; turn++) for (let f = -180; f <= 180; f += 60) for (let l = -120; l <= 120; l += 60) look(f, l, turn);
+  for (let turn = 0; turn < 6; turn++) for (let f = -60; f <= 60; f += 60) for (let l = -60; l <= 60; l += 60) look(f, l, turn);
   const { f, l, turn } = best;
   for (const other of [turn, (turn + 1) % 6, (turn + 5) % 6]) for (const a of [-30, 0, 30]) for (const b of [-30, 0, 30]) look(f + a, l + b, other);
-  // How far its nearest part is from the Midfield
   const { c, s } = TURNS[best.turn], cos = ux * c - uy * s, sin = uy * c + ux * s;
   let gap = Infinity;
   for (let p = -HALF_ROBOT; p <= HALF_ROBOT; p += 25) for (let q = -HALF_ROBOT; q <= HALF_ROBOT; q += 25) gap = Math.min(gap, fromMidfield(best.x + p * cos - q * sin, best.y + p * sin + q * cos));
-  return { x: best.x, y: best.y, gap };
+  return gap;
 }
 
 // Red or blue
@@ -351,18 +391,15 @@ export const isSure = (robot) => robot.looks >= 3 && robot.proof >= SURE;
 const clamp = (v, low, high) => Math.min(Math.max(v, low), high);
 const apart = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
+/** What looks like a robot in a corner is often a person or a screen behind it. From 0 to 8, more the closer it is to one. */
+const inCorner = ({ x, y }) => clamp((Math.min(Math.abs(x), Math.abs(y)) - 1400) / 10, 0, 8);
+
 /** Whether a robot is still where it was: above 0 for yes, below 0 for no, and 0 when the floor there can't be seen. */
-function isThere(floor, eye, { x, y }) {
-  const sure = [[0, 0], [90, 0], [-90, 0], [0, 90], [0, -90]].reduce((best, [dx, dy]) => Math.max(best, squareAt(floor, eye, x + dx, y + dy)?.sure ?? -Infinity), -Infinity);
-  if (sure > -Infinity) return clamp(sure, -4, 4);
-  let all = 0, known = 0;
-  for (let dx = -165; dx < 180; dx += 30) {
-    for (let dy = -165; dy < 180; dy += 30) {
-      const c = cellAt(x + dx, y + dy);
-      if (c >= 0 && floor.busy[c] !== HIDDEN) { known += 1; all += floor.busy[c]; }
-    }
-  }
-  return known >= 50 && all < known * 0.4 ? -4 : 0;
+function isThere(at, { x, y }) {
+  const here = at(x, y);
+  if (!here) return 0;
+  const again = here.sure > -3 ? at(here.x, here.y) : null, sure = Math.max(here.sure, again?.sure ?? -Infinity);
+  return here.hidden > 0.5 ? Math.max(Math.min(sure, 4), 0) : clamp(sure, -4, 4);
 }
 
 /**
@@ -370,8 +407,8 @@ function isThere(floor, eye, { x, y }) {
  * before: what this gave back for the last look, a list of { x, y, gap, proof, red, looks, still }. proof adds up what speaks for a robot, red what its
  * plates said, looks is how often it was found, and still how many of those it hasn't moved.
  */
-export function followRobots(before, { found, floor, eye }) {
-  const there = before.map((robot) => isThere(floor, eye, robot)), pairs = [];
+export function followRobots(before, { found, eye, at }) {
+  const there = before.map((robot) => isThere(at, robot)), pairs = [];
   before.forEach((old, i) => found.forEach((now, j) => {
     // It has only moved if its old place is empty now, can't be seen, or is covered by its own top. For one that stood still, a faint sign somewhere else isn't enough.
     const far = apart(old, now), parked = old.still >= 4, unseen = isBehind(eye, now, old, 460) || (there[i] === 0 && !isBehind(eye, old, now, 1000));
@@ -397,7 +434,7 @@ export function followRobots(before, { found, floor, eye }) {
   const fresh = found.filter((now, j) => !taken.has(j) && !isTop(now)).map((r) => ({ x: r.x, y: r.y, gap: gapOf(r), proof: Math.min(r.sure, 4), red: clamp(r.red, -3, 3), looks: 1, still: 1 }));
   // Two can't be in the same place, so only the better known one stays. With more than four, some have moved while nobody looked, and some are people at the walls.
   const left = [...all, ...fresh].filter((robot) => robot.proof > 0).sort((a, b) => b.proof - a.proof || b.looks - a.looks);
-  const real = left.filter((robot, i) => !left.slice(0, i).some((other) => apart(other, robot) < 300)), extra = real.filter(isSure).slice(4);
+  const real = left.filter((robot, i) => !left.slice(0, i).some((other) => apart(other, robot) < 300)), extra = real.filter(isSure).sort((a, b) => b.proof - inCorner(b) - a.proof + inCorner(a)).slice(4);
   return real.filter((robot) => !extra.includes(robot));
 }
 

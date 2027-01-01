@@ -41,14 +41,29 @@ test('a robot at the edge of the Midfield is in when part of it is over the line
   }
 });
 
+test('robots that stand right next to each other are told apart', () => {
+  // Four in a row, and two behind two others. Then how many red and blue ones have a part in the Midfield.
+  for (const [ROBOTS, count] of [
+    [[[-900, -300, 'red'], [-470, -280, 'blue'], [-40, -250, 'red'], [400, -220, 'blue']], [1, 2]],
+    [[[-300, -450, 'red'], [-330, 0, 'blue'], [150, -400, 'blue'], [330, 120, 'red']], [2, 2]],
+  ]) {
+    const match = makeMatch(1, { robots: ROBOTS });
+    let robots = [];
+    for (let degrees = 261; degrees < 281; degrees += 2) robots = followRobots(robots, look(match, around(degrees)));
+    const known = robots.filter(isSure), sides = alliancesOf(known), inside = known.map(inMidfield);
+    assert.deepEqual(['red', 'blue'].map((side) => sides.filter((one, i) => one === side && inside[i]).length), count, JSON.stringify(known));
+  }
+});
+
 // One look from the near side: robots that were found, [x, y, how sure], on a floor that is bare except where they stand and where it can't be seen.
-const seen = (found, isHidden = () => false) => {
-  const busy = Float32Array.from({ length: 120 * 120 }, (_, cell) => {
-    const x = (cell % 120) * 30 - 1785, y = 1785 - Math.floor(cell / 120) * 30;
-    return isHidden(x, y) ? -1 : found.some(([a, b]) => Math.abs(x - a) < 180 && Math.abs(y - b) < 180) ? 1 : 0;
-  });
-  return { found: found.map(([x, y, sure]) => ({ x, y, sure, red: 3 })), floor: { busy, tint: new Uint8Array(120 * 120).fill(4) }, eye: { x: 0, y: -3000, z: 1700 } };
-};
+const seen = (found, isHidden = () => false) => ({
+  found: found.map(([x, y, sure]) => ({ x, y, sure, red: 3 })),
+  eye: { x: 0, y: -3000, z: 1700 },
+  at: (x, y) => {
+    const near = found.find(([a, b]) => Math.hypot(a - x, b - y) < 250);
+    return isHidden(x, y) ? null : near ? { x: near[0], y: near[1], sure: near[2], hidden: 0 } : { x, y, sure: -9, hidden: 0 };
+  },
+});
 const follow = (robots, look, times) => { for (let i = 0; i < times; i++) robots = followRobots(robots, look); return robots; };
 const places = (robots) => robots.filter(isSure).map(({ x, y }) => [Math.round(x), Math.round(y)]);
 
