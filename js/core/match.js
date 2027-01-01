@@ -3,7 +3,7 @@
 // keeps its last value. Every function returns a new match and leaves the old one alone.
 import { GOALS, GOAL_IDS, QUADRANTS, goalsIn, isQuadrant } from './field.js';
 import { alliancesOf, followRobots, inMidfield, isSure } from './robots.js';
-import { adding, canAddColor, removing, sameCount, stackOf, toggleOf } from './scoring.js';
+import { adding, canAddColor, removing, sameCount, stackOf, stackProblem, toggleOf } from './scoring.js';
 
 /** How many matching looks in a row it takes to believe something. Losing pins takes more, because a robot in the way looks the same. Robots drive through the Midfield all the time. */
 export const LOOKS = { first: 4, more: 4, fewer: 8, robots: 6 };
@@ -14,12 +14,13 @@ const PATIENCE = 8;
 // value: what the score uses, or null while nobody has seen it. seenAt: when the camera last had a clear look.
 // next: a different value that is being confirmed. check: why a person should look, or null.
 // waits: what keeps the camera from reading it the first time, and for how many looks.
+// blind: whenever the camera saw this stack, a robot covered the goal. So its lowest pins may be wrong.
 // handling: what a person has done with the value. The camera only changes it while it's 'untouched' or 'approved'.
 //   approved  Someone said it's right.
 //   edited    Someone entered it.
 //   held      The other goal in this quadrant was counted by hand. Someone may have counted the whole
 //             quadrant there, so the camera leaves this goal alone, but nobody has checked it.
-const blank = { value: null, seenAt: null, next: null, check: null, handling: 'untouched', waits: null };
+const blank = { value: null, seenAt: null, next: null, check: null, handling: 'untouched', waits: null, blind: false };
 
 export const newMatch = () => ({
   goals: Object.fromEntries(GOAL_IDS.map((id) => [id, blank])),
@@ -50,7 +51,7 @@ export const cameraWasUsed = (match) => spotsOf(match).some((spot) => spot.seenA
 const pins = (halves) => halves.filter((h) => h !== 'hidden').length;
 // What the reader says, see readGoal() and readToggle() in analyzer.js.
 const BLOCKED = 'Something may be blocking this goal', NO_YELLOW = 'No yellow pin found, but this goal starts with one', HARD = 'Colors were hard to read', OUTSIDE = 'Seen from outside the wall';
-const MAYBE_EMPTY = 'An empty goal looks the same from here', BEHIND = 'Something behind it looks like part of its stack', STEEP = 'The top hides the rest from this high up';
+const PARTLY = 'Something covers a part of its stack', MAYBE_EMPTY = 'An empty goal looks the same from here', BEHIND = 'Something behind it looks like part of its stack', STEEP = 'The top hides the rest from this high up';
 /** What a person hears about a goal that never had a clear look. */
 const UNSURE = 'Hard to read from here';
 
@@ -74,24 +75,40 @@ function waitFor(spot, reason) {
 
 const byHand = (spot) => spot.handling === 'edited' || spot.handling === 'held';
 
-function lookAtGoal(spot, { halves, confidence, note, room }, now, practice) {
+/**
+ * A robot covers the goal, maybe with the lowest pins. What was read there can be a part of it. But pins go on and come off at
+ * the top, so when the rest fits, everything down there is still as it was. Returns null when it doesn't fit.
+ */
+function fillIn(halves, old) {
+  const end = Math.min(halves.length, old.length), covered = 3;
+  for (let low = 0; low <= covered; low++) {
+    if (end - low >= 2 && halves.slice(low, end).every((half, i) => half === old[low + i])) return [...old.slice(0, low), ...halves.slice(low)];
+  }
+  // All of a short stack can be down there. Then only what came on top of it shows.
+  const more = [...old, ...halves.slice(old.length)];
+  return pins(old) && old.length <= covered && more.length > old.length && !stackProblem(more) ? more : null;
+}
+
+function lookAtGoal(spot, { halves: read, confidence, note, room, covered }, now, practice) {
+  const old = spot.value, whole = covered && old && (!spot.blind || isChecked(spot)) ? fillIn(read, old) : null, halves = whole ?? read;
   // Either empty or one pin of the goal's own color. That can't change anything, but whoever is waiting for this goal can do something about it.
   if (note === MAYBE_EMPTY) {
     const expected = spot.value !== null && (!spot.value.length || sameCount(halves, spot.value));
     return expected || byHand(spot) ? spot : { ...spot, check: 'Look at it from farther away' };
   }
-  if (note === BLOCKED) return waitFor(spot, 'Something is in front of it');
+  if (note === BLOCKED || (note === PARTLY && !whole)) return waitFor(spot, 'Something is in front of it');
   if (note === BEHIND) return waitFor(spot, 'Something is right behind it. Move a bit to the side');
   if (note === STEEP) return waitFor(spot, 'Look at it from farther away');
   // Unreadable says nothing about the goal. Keep what we had.
-  if (confidence < 0.4 || !(note === null || note === HARD || (practice && note === NO_YELLOW))) return spot;
-  const old = spot.value, fewer = old !== null && pins(halves) < pins(old);
+  if (confidence < 0.4 || !(note === null || note === HARD || note === PARTLY || (practice && note === NO_YELLOW))) return spot;
+  const fewer = old !== null && pins(halves) < pins(old);
   // The top has to be in the picture too. A stack cut off by the edge looks like a shorter one, and up to two halves
   // in a row can be hidden inside cups, so only three clear ones show that nothing comes after them.
   if (room < Math.max(halves.length + 3, fewer ? old.length + 1 : 0)) return waitFor(spot, 'Show the top of its stack');
   // A whole stack gone at once is far more often a robot in front of the goal.
-  if (fewer && !halves.length && pins(old) > 1) return { ...spot, next: null, check: 'The stack seems to be gone' };
-  return settle(spot, halves, sameCount, old === null ? LOOKS.first : fewer ? LOOKS.fewer : LOOKS.more, now, note !== HARD);
+  if (fewer && !pins(halves) && pins(old) > 1) return { ...spot, next: null, check: 'The stack seems to be gone' };
+  const next = settle(spot, halves, sameCount, old === null ? LOOKS.first : fewer ? LOOKS.fewer : LOOKS.more, now, note !== HARD && note !== PARTLY);
+  return { ...next, blind: !!(next.value === old ? spot.blind && (covered || !sameCount(halves, old)) : covered && !whole) };
 }
 
 function lookAtToggle(spot, { color, confidence, note }, now) {
@@ -101,7 +118,13 @@ function lookAtToggle(spot, { color, confidence, note }, now) {
 
 /** clear: false when this look was hard to read. Then a person should check the value, until a clear look agrees with it. */
 function settle(spot, value, same, needed, now, clear = true) {
-  if (spot.value !== null && same(value, spot.value)) return { ...spot, seenAt: now, next: null, check: clear || spot.check !== UNSURE ? null : UNSURE };
+  if (spot.value !== null && same(value, spot.value)) {
+    const seen = { ...spot, seenAt: now, next: null, check: clear || spot.check !== UNSURE ? null : UNSURE };
+    // The same pins in another order, or with another cup on top, are worth the same. But the drawing has to match what's there.
+    if (`${value}` === `${spot.value}` || !clear || byHand(spot)) return seen;
+    const times = `${value}` === `${spot.next?.value}` ? spot.next.times + 1 : 1;
+    return times < LOOKS.more ? { ...seen, next: { value, times, clear } } : { ...seen, value };
+  }
   // What a person entered stays. The app only says that it sees something else.
   if (byHand(spot)) return { ...spot, check: 'The camera shows something different' };
   const before = spot.next && same(value, spot.next.value) ? spot.next : { times: 0, clear: false }, next = { value, times: before.times + 1, clear: clear || before.clear };

@@ -1,7 +1,7 @@
 // How the camera's looks and changes by hand come together in the app's own copy of the field.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MAYBE_EMPTY } from '../js/core/analyzer.js';
+import { MAYBE_EMPTY, PARTLY } from '../js/core/analyzer.js';
 import * as m from '../js/core/match.js';
 import { countZone, score, stackOf, toggleOf } from '../js/core/scoring.js';
 
@@ -74,8 +74,45 @@ test('a blocked goal, a cut-off stack and a stack that vanishes all keep the old
   same(clear([], { note: 'Something may be blocking this goal', confidence: 0.45 }));
   same(clear(['yellow'], { room: 3 }));
   same(clear([], { confidence: 0.35, note: 'Colors were hard to read' }));
-  same(clear([]));
-  assert.equal(m.spotStatus(show(match, { red1Alliance: clear([]) }).goals.red1Alliance, 0), 'check');
+  // With or without an empty cup in its place.
+  for (const gone of [[], ['hidden']]) {
+    same(clear(gone));
+    assert.equal(m.spotStatus(show(match, { red1Alliance: clear(gone) }).goals.red1Alliance, 0), 'check');
+  }
+});
+
+test('pins that something in front of the goal hides stay as they were, and only the top can change', () => {
+  const plate = ['blue', ...TALL.slice(1)], known = show(m.newMatch(), { red1Alliance: clear(TALL) }), goal = (match, halves, more) => show(match, { red1Alliance: clear(halves, more) }).goals.red1Alliance;
+  for (const note of ['Colors were hard to read', PARTLY]) {
+    const robot = { covered: true, note };
+    // The blue license plate of a robot is where the lowest pin was.
+    assert.deepEqual(goal(known, plate, robot).value, TALL);
+    assert.deepEqual(goal(known, [...plate, 'hidden', 'yellow'], robot).value, [...TALL, 'hidden', 'yellow']);
+    assert.deepEqual(goal(known, plate.slice(0, 3), robot).value, TALL.slice(0, 3));
+  }
+  assert.deepEqual(goal(known, plate).value, plate, 'with nothing in front, everything can change');
+  // A stack that was never seen without a robot in front has to prove its lowest pins first.
+  const robot = { covered: true, note: 'Colors were hard to read' }, hidden = show(m.newMatch(), { red1Alliance: clear(plate, robot) });
+  assert.deepEqual(goal(hidden, TALL, robot).value, TALL);
+  assert.deepEqual(goal(show(hidden, { red1Alliance: clear(plate) }), TALL, robot).value, plate);
+  assert.deepEqual(goal(m.approveZone(hidden, 'red1'), TALL, robot).value, plate);
+  // The same when all of a short stack is hidden, and only the pin that a robot puts on top of it shows.
+  const short = show(m.newMatch(), { red1Alliance: clear(['yellow']) });
+  assert.deepEqual(goal(short, ['blue', 'hidden', 'red'], robot).value, ['yellow', 'hidden', 'red']);
+  assert.deepEqual(goal(show(m.newMatch(), { red1Alliance: clear([]) }), ['yellow', 'hidden', 'red'], robot).value, ['yellow', 'hidden', 'red'], 'an empty goal has nothing to keep');
+  // Without a look from before, there's nothing to fill in.
+  const { value, check } = goal(m.newMatch(), plate, { covered: true, note: PARTLY });
+  assert.deepEqual([value, check], [null, 'Something is in front of it']);
+});
+
+test('a cup put on top is worth nothing, but it is drawn', () => {
+  const known = show(m.newMatch(), { red1Alliance: clear(TALL) }), more = [...TALL, 'hidden'], after = (match, times, look = {}) => show(match, { red1Alliance: clear(more, look) }, {}, times);
+  assert.deepEqual(after(known, 3).goals.red1Alliance.value, TALL);
+  assert.deepEqual([after(known, 4).goals.red1Alliance.value, points(after(known, 4))], [more, points(known)]);
+  // Not when it was hard to read, and never over what a person entered.
+  assert.deepEqual(after(known, 20, { note: 'Colors were hard to read' }).goals.red1Alliance.value, TALL);
+  const entered = after(m.setStack(m.newMatch(), TALL, 'red1Alliance'), 20).goals.red1Alliance;
+  assert.deepEqual([entered.value, entered.check], [TALL, null]);
 });
 
 test('it says what is in the way of a goal that was never read, but not at once', () => {

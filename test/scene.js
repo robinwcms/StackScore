@@ -2,6 +2,7 @@
 // Distances are in millimeters on the field, see js/core/field.js.
 import { FieldCamera, add, dot, length, times, vec } from '../js/core/camera.js';
 import { GOALS, GOAL_IDS, QUADRANTS, outward } from '../js/core/field.js';
+import { endsOpen } from '../js/core/scoring.js';
 
 const PAINT = { red: [205, 32, 48], blue: [25, 130, 210], yellow: [238, 205, 45], hidden: [70, 73, 80], black: [28, 28, 30], clear: [205, 205, 205], white: [222, 222, 222], washed: [226, 222, 196], dim: [150, 151, 154] };
 /** The side of a toggle that faces out of the field when one color faces up and into it, from Appendix A of the manual. */
@@ -165,13 +166,18 @@ export function film(match, camera, width, height) {
   for (const [x, y, color] of match.cups) { cone(vec(x, y, 0), vec(x, y, 140), 36, 36, PAINT.hidden); if (color) cone(vec(x, y, 140), vec(x, y, 200), 25, 18, PAINT[color]); }
   for (const id of GOAL_IDS) {
     const { x, y, height: rim, kind } = GOALS[id], body = PAINT[kind] ?? PAINT.black, at = (z) => vec(x, y, z);
+    const clearHalf = (z) => later.push([Math.hypot(eye.x - x, eye.y - y), () => cone(at(z), at(z + 82.5), 36, 36, PAINT.clear, milky)]);
     cone(at(0), at(rim * 0.6), 78, 74, body); cone(at(rim * 0.6), at(rim), 60, 44, body);
     match.stacks[id].forEach((half, i, halves) => {
       const z = rim + i * 82.5, low = i % 2 === 0;
       if (half === null) return;
-      if (half === 'hidden') { cone(at(z), at(z + 82.5), 36, 36, cupGray); return; }
+      if (half === 'hidden') {
+        cone(at(z), at(z + 82.5), 36, 36, cupGray);
+        if (i === halves.length - 1 && endsOpen(halves)) clearHalf(z + 82.5);
+        return;
+      }
       cone(at(z), at(z + 82.5), low ? 27 : 18, low ? 18 : 27, PAINT[half]);
-      if (halves[low ? i + 1 : i - 1] === 'hidden') later.push([Math.hypot(eye.x - x, eye.y - y), () => cone(at(z), at(z + 82.5), 36, 36, PAINT.clear, milky)]);
+      if (halves[low ? i + 1 : i - 1] === 'hidden') clearHalf(z);
     });
   }
   for (const [, draw] of later.sort((a, b) => b[0] - a[0])) draw();

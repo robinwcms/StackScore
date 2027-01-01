@@ -8,6 +8,9 @@ export const POINTS = { alliancePinHalf: 5, ownedYellowPinHalf: 10, robotInMidfi
 // Hidden is a half covered by the opaque part of a cup, which scores nothing (SC3).
 export const HALVES = ['red', 'blue', 'yellow', 'hidden'];
 
+/** A cup on top with its clear half up and nothing in it. That half isn't in the list, because it holds no pin. */
+export const endsOpen = (halves) => halves.length % 2 === 1 && halves.at(-1) === 'hidden';
+
 /** Halves of each color in the whole game: 4 red/blue, 20 red/yellow, 20 blue/yellow, 19 yellow/yellow pins. */
 export const IN_GAME = { red: 24, blue: 24, yellow: 78 };
 

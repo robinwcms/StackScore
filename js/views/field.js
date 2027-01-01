@@ -1,6 +1,6 @@
 // Drawings of the field and its stacks.
 import { GOALS, GOAL_IDS, QUADRANTS, SIZE, ZONES, goalsIn, goalsLeftToRight, isQuadrant, outward, zoneName } from '../core/field.js';
-import { countZone, stackOf, toggleOf, yellowOwner } from '../core/scoring.js';
+import { countZone, endsOpen, stackOf, toggleOf, yellowOwner } from '../core/scoring.js';
 import { robotsToDraw, stateOf, zoneNeedsLook } from '../core/match.js';
 import { Icon, cx, halfLetter, halfName, html, markShape } from './common.js';
 
@@ -13,12 +13,15 @@ const taper = (x, y, w, h, wideAtBottom) => {
   return `M${x + top} ${y}H${x + w - top}L${x + w - bottom} ${y + h}H${x + bottom}z`;
 };
 
+/** How many halves tall a stack is, with the empty clear half of a cup on top. */
+const levels = (halves) => halves.length + (endsOpen(halves) ? 1 : 0);
+
 /** The pins and cups of a stack. `bottom` is where the lowest one stands. */
-export const pins = (halves, center, bottom, unit, width, gap, letters) => halves.map((half, i) => {
+export const pins = (halves, center, bottom, unit, width, gap, letters) => (endsOpen(halves) ? [...halves, 'clear'] : halves).map((half, i) => {
   const y = bottom - (i + 1) * (unit + gap);
   return html`
     <path class=${cx('pin', half)} d=${taper(center - width / 2, y, width, unit, i % 2 === 0)} />
-    ${letters && unit >= 11 && html`<text class=${cx('letter', half)} x=${center} y=${y + unit * 0.75} font-size=${unit * 0.68}>${halfLetter[half]}</text>`}`;
+    ${letters && unit >= 11 && halfLetter[half] && html`<text class=${cx('letter', half)} x=${center} y=${y + unit * 0.75} font-size=${unit * 0.68}>${halfLetter[half]}</text>`}`;
 });
 
 export function describeStack(halves) {
@@ -28,7 +31,7 @@ export function describeStack(halves) {
 
 /** A goal with its stack. */
 export function StackGlyph({ halves, kind, unit = 15, decorative = false }) {
-  const width = unit * 3 + 2, base = unit * goalUnits[kind], height = halves.length * (unit + 1) + base + 2, top = height - base - 1;
+  const width = unit * 3 + 2, base = unit * goalUnits[kind], height = levels(halves) * (unit + 1) + base + 2, top = height - base - 1;
   return html`
     <svg class="glyph" width=${width} height=${height} viewBox=${`0 0 ${width} ${height}`} role=${decorative ? null : 'img'}
       aria-label=${decorative ? null : describeStack(halves)} aria-hidden=${decorative ? 'true' : null}>
@@ -107,7 +110,7 @@ function mapGoal(state, id, look) {
   return html`
     <g class=${look}>
       <circle class=${cx('goal', goal.kind)} cx=${x} cy=${y} r=${10.5 * size} />
-      ${pins(halves, x, y, Math.min(6 * size, room / Math.max(halves.length, 1)), 14 * size, 0.5, false)}
+      ${pins(halves, x, y, Math.min(6 * size, room / Math.max(levels(halves), 1)), 14 * size, 0.5, false)}
       ${mark(look, x, y, [11 * size, -8 * size])}
     </g>`;
 }
@@ -150,7 +153,7 @@ export function ZoneScene({ zone, state, selected, select }) {
         ${goalsLeftToRight(zone).map((id) => {
           const halves = stackOf(state, id), { kind, name } = GOALS[id], chosen = quadrant && id === selected;
           // Shrink tall stacks so the top pin always stays in view.
-          const unit = Math.min(15, (room - 2 - halves.length) / (halves.length + goalUnits[kind]));
+          const unit = Math.min(15, (room - 2 - levels(halves)) / (levels(halves) + goalUnits[kind]));
           return html`
             <button type="button" key=${id} class=${cx('scene-goal', chosen && 'chosen')} aria-pressed=${quadrant ? String(chosen) : null} data-goal=${id}
               title=${quadrant ? 'New pins go on this goal' : null} onClick=${() => select(id)}>

@@ -8,19 +8,21 @@ import { BLUE, ColorReader, OUTSIDE, RED, TINT, cleared, colorOf, count, newSlic
 import { COST, SLICES } from './decoder.js';
 import { GOALS, GOAL_IDS, QUADRANTS, SIZE, outward } from './field.js';
 import { locate, makeColumn, roomAbove } from './place.js';
-import { findRobots, isBehind } from './robots.js';
+import { findRobots, isBehind, isWalled } from './robots.js';
+import { endsOpen } from './scoring.js';
 import { awayFromZero, findStack, oddsOf, slicesOf } from './stack.js';
 import { CELL, COLUMNS, KINDS, MIDDLE, Strip } from './strip.js';
 import { readToggle } from './toggles.js';
 
 const BLOCKED = 'Something may be blocking this goal', NO_YELLOW = 'No yellow pin found, but this goal starts with one', HARD = 'Colors were hard to read';
 const clamp = (v, least, most) => Math.min(Math.max(v, least), most);
-export const MAYBE_EMPTY = 'An empty goal looks the same from here', BEHIND = 'Something behind it looks like part of its stack', STEEP = 'The top hides the rest from this high up';
+export const MAYBE_EMPTY = 'An empty goal looks the same from here', PARTLY = 'Something covers a part of its stack', BEHIND = 'Something behind it looks like part of its stack', STEEP = 'The top hides the rest from this high up';
 
 /**
  * picture: { width, height, data } like ImageData. camera: exactly where the phone is, from place.js.
- * Goals that aren't completely in the picture are left out. For the others, `room` is how many pin
- * heights of clear picture there are above the goal's rim.
+ * Goals that aren't completely in the picture are left out. For the others, `room` is how many pin heights of clear picture there are
+ * above the goal's rim. showing: how much of the goal itself can be seen, from 0 to 1. covered: a robot seems to be in front of it, so
+ * its lowest pins may be hidden too.
  */
 export function readField(picture, camera) {
   const image = cleared(picture, { camera }), reader = new ColorReader(image, camera), plain = image.pale ? null : new ColorReader(picture, camera), goals = {}, eye = camera.position;
@@ -38,7 +40,7 @@ export function readField(picture, camera) {
   order.forEach((id, i) => {
     if (!goals[id]) return;
     if (order.slice(i + 1).some((near) => hiddenShare(id, near, goals, camera) > 0.3)) Object.assign(goals[id], { confidence: 0, note: BLOCKED });
-    else if (goals[id].note === null && robots.found.some((robot) => isBehind(eye, robot, GOALS[id], 250))) goals[id].note = HARD;
+    else if (robots.found.some((robot) => isBehind(eye, robot, GOALS[id], 250))) Object.assign(goals[id], { note: goals[id].note ?? HARD, covered: goals[id].covered || goals[id].showing < 0.75 });
   });
   return { goals, toggles, robots, camera };
 }
@@ -128,7 +130,11 @@ function readGoal(id, image, camera, reader, room, others, toggles) {
 
   // When something goes on right above it, or comes after a gap, a part of the stack was missed. Pins can't float.
   strip.explain(parts, low);
-  const above = [0, 1, 2, 3].map((i) => oddsOf(strip, fit, tall + i, low) ?? [-4]), goesOn = clamp(Math.max(...above[0]), -4, 4);
+  const open = endsOpen(halves); // then the clear half of that cup comes first
+  const above = [0, 1, 2, 3].map((i) => oddsOf(strip, fit, tall + open + i, low)?.slice(0, open ? 5 : 4) ?? [-4]), goesOn = clamp(Math.max(...above[0]), -4, 4);
+  // Bright light can make pins nearly as pale as that half, and parts of a robot look like one too. So it has to be clear, with nothing at all above it, and the pins below have to look different.
+  const looksLike = (i, kind) => oddsOf(strip, fit, i, low)?.[KINDS[kind]] ?? 0;
+  const pale = open && (looksLike(tall, 'clear') < 1.5 || goesOn > -1 || halves.some((half, i) => half !== 'hidden' && looksLike(i, half) - looksLike(i, 'clear') < 2));
   const [, floats, ...higher] = above.map((odds) => Math.max(...odds.slice(0, 3)));
   let confidence = 1 - Math.exp(-margin / 1.6), clear = confidence >= 0.66 && !behind.length;
   // A taller stack has more to go by. This was fitted to how often readings of real pictures are right.
@@ -139,18 +145,18 @@ function readGoal(id, image, camera, reader, room, others, toggles) {
   }
   // A pin that isn't right above the goal is lying behind it, or a robot is holding it in front.
   let loose = false;
-  if (tall === 1 && halves[0] !== goal.kind) {
+  if (tall === 1 && halves[0] !== goal.kind && halves[0] !== 'hidden') {
     const fits = outlineOfPin(likePin(strip, fit, low), start);
     loose = fits < 0.2 || votes[0] < 3 || Math.max(floats, ...higher) > 6;
     clear &&= fits >= 0.4 && votes[0] >= 4 && goesOn <= 1 && floats <= 1 && Math.max(...higher) <= 2.5;
   }
   // A cup with only the color of a toggle above it may hold a pin of that color.
-  const cup = toggle && slices[tall]?.dark > 0.6 && !(slices[tall + 1]?.seen >= 0.5);
+  const cup = toggle && (open || slices[tall]?.dark > 0.6) && !(slices[tall + !open]?.seen >= 0.5);
 
   // Is the goal itself visible, or is a robot or the wall in the way? The stack above it may still show. But when there's no trace of
   // the goal at all, only a tall one says enough: anything shorter can be a part of the robot.
   const body = bodyTint(id, image, camera, reader);
-  const hidden = (goal.kind === 'red' ? body.red : goal.kind === 'blue' ? body.blue : body.dark) < 0.25;
+  const showing = goal.kind === 'red' ? body.red : goal.kind === 'blue' ? body.blue : body.dark, hidden = showing < 0.25;
 
   // Nothing at all right above the goal: then whatever is higher up is behind it.
   const bare = own !== null && ownPin < 0.3 && straight.slice(0, 2).every((s) => s.dark + colorOf(s) - s[goal.kind] < 0.3);
@@ -161,14 +167,18 @@ function readGoal(id, image, camera, reader, room, others, toggles) {
   // A stack that reaches the edge of the picture may go on past it.
   if (Math.min(...used.map((s) => s.seen)) < 0.5 || room < halves.length + 1) {
     note = 'Partly outside the picture'; confidence = Math.min(confidence, 0.2);
-  } else if (hidden && tall < (anchor.quality < 0.1 ? 5 : 1)) {
+  } else if ((hidden && tall < (anchor.quality < 0.1 ? 5 : 1)) || (open && tall === 1 && showing < 0.6)) {
+    // The dark parts of a robot can look like an empty cup too, so the goal under that has to show well.
     note = BLOCKED; confidence = Math.min(confidence, 0.45);
+  } else if (tall > 1 && halves.some((half, i) => half !== 'hidden' && votes[i] < -1.5)) {
+    // Where a pin should be, it looks like something else altogether. So that pin is hidden, and its color was only guessed.
+    note = PARTLY;
   } else if (loose || cup) {
     note = BEHIND; confidence = Math.min(confidence, 0.35);
-  } else if (!halves.length && !bare && (cups || Math.max(...straight.slice(1, 6).map(colorOf)) > 0.8)) {
+  } else if (pale || (!halves.length && !bare && (cups || Math.max(...straight.slice(1, 6).map(colorOf)) > 0.8))) {
     // Pins can't float above an empty goal. Either the lowest one was missed, or this is something behind it.
     note = HARD; confidence = Math.min(confidence, 0.35);
-  } else if (own === null && (!tall || (tall === 1 && halves[0] !== 'yellow'))) {
+  } else if (own === null && (!tall || (tall === 1 && halves[0] !== 'yellow' && halves[0] !== 'hidden'))) {
     // Every neutral goal starts with a yellow pin in it, and that one can't be removed (SG10). So this can only be right in a practice
     // run, and then a red or blue pin needs no more proof than a yellow one.
     note = NO_YELLOW; confidence = Math.min(0.4, 1 - Math.exp(-(margin + (tall ? COST.start : 0)) / 1.6));
@@ -177,7 +187,9 @@ function readGoal(id, image, camera, reader, room, others, toggles) {
   } else if (!clear || hidden) {
     note = HARD;
   }
-  return { halves, confidence, note };
+  // The wall is always in the same place, and doesn't look like pins.
+  const walled = isWalled(camera.position, goal.x - camera.position.x, goal.y - camera.position.y, goal.height / 2);
+  return { halves, confidence, note, showing, covered: (hidden && !walled) || note === PARTLY };
 }
 
 /** How well something above a goal fits the outline of a single pin in it, up to 1. has(u, z): how much it looks like a pin there, from 0 to 1. */

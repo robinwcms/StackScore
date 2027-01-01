@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MAYBE_EMPTY, STEEP, readField } from '../js/core/analyzer.js';
 import { GOALS, GOAL_IDS, QUADRANTS, outward, toggleSides } from '../js/core/field.js';
+import { addLook, newMatch } from '../js/core/match.js';
 import { sameCount } from '../js/core/scoring.js';
 import { FACES_OUT, cameraAt, film, makeMatch, onScreen, sideOf } from './scene.js';
 
@@ -173,12 +174,38 @@ test("a tall stack isn't taken for an empty goal when daylight has washed out it
   }
 });
 
+test("pins on top that daylight has made nearly white aren't taken for the clear half of an empty cup", () => {
+  for (const stack of [['hidden', 'washed', 'washed'], ['hidden', 'yellow', 'hidden', 'blue', 'hidden', 'washed', 'washed'], ['hidden', 'washed', 'hidden', 'washed', 'hidden', 'washed', 'washed']]) {
+    const match = makeMatch(1, { stacks: { red1Alliance: stack } });
+    for (const [away, high, side] of [[1900, 1300, 500], [1500, 1600, 0], [2300, 1500, 0]]) {
+      const { halves, note, confidence } = read(match, ...at('red1Alliance', away, high, side)).goals.red1Alliance;
+      assert.ok(note !== null && (confidence < 0.4 || halves.length >= stack.length - 1), `${stack} from ${away}, ${high}: ${halves} ${note} ${confidence}`);
+    }
+  }
+});
+
 test('a red or blue pin alone in a black goal can only be practice, because these goals start with a yellow one', () => {
   const [eye, aim] = at('red2Neutral', 1900, 1300, 500);
   for (const pin of ['red', 'blue', 'yellow']) {
     const { halves, note, confidence } = read(makeMatch(1, { stacks: { red2Neutral: [pin] } }), eye, aim).goals.red2Neutral;
     assert.deepEqual([halves, note, confidence >= 0.4], [[pin], pin === 'yellow' ? null : 'No yellow pin found, but this goal starts with one', true]);
   }
+});
+
+test('an empty cup on top with its clear half up is read as a cup, not as a pin', () => {
+  const stacks = { center: ['hidden', 'blue', 'hidden'], red1Neutral: ['hidden'], blue2Neutral: ['hidden', 'red', 'hidden'], blue1Neutral: ['hidden', 'yellow', 'hidden', 'blue', 'hidden'], blue2Alliance: ['hidden'] };
+  const match = { ...makeMatch(1, { stacks }), loose: [] }, wrong = []; // a pin lying right behind an empty cup looks the same as one in it
+  let sure = 0;
+  for (const step of STEPS) {
+    const { goals } = read(match, around(step));
+    for (const [id, stack] of Object.entries(stacks)) {
+      const { halves, note } = goals[id] ?? {};
+      if (note === null && `${halves}` !== `${stack}`) wrong.push(`${id} from ${step}: ${halves}`);
+      if (note === null) sure += 1;
+    }
+  }
+  assert.deepEqual(wrong, []);
+  assert.ok(sure >= 38, `${sure} of ${12 * 5} stacks`);
 });
 
 test('a pin that seems to float above a stack makes its reading unsure', () => {
@@ -196,6 +223,21 @@ test('a goal right behind another one, or behind a robot, is blocked', () => {
   assert.deepEqual([row.blue1Neutral.halves, row.blue1Neutral.note, row.red1Neutral.note, row.red1Neutral.confidence], [['yellow'], null, BLOCKED, 0]);
   const match = makeMatch(1, { stacks: { blue1Alliance: ['blue'] }, robots: [[1500, 750, 'red']] });
   assert.equal(read(match, { x: 3200, y: 1600, z: 1500 }).goals.blue1Alliance.note, BLOCKED);
+});
+
+test("a robot that parks in front of a stack doesn't change the pins it hides, but one more on top counts", () => {
+  const id = 'blue1Alliance', { x, y } = GOALS[id], views = [[-2600, -2600], [-600, -3600], [-3400, -800]];
+  const YELLOW = ['yellow'], TALL = ['yellow', 'hidden', 'yellow', 'hidden', 'yellow'], pinOn = (stack) => [...stack, 'hidden', 'yellow'];
+  for (const [stack, near, side, seen] of [[TALL, 300, 'red', views], [YELLOW, 320, 'blue', views.slice(1)]]) for (const [dx, dy] of seen) {
+    const away = Math.hypot(dx, dy), robots = [[x + (dx / away) * near, y + (dy / away) * near, side]], camera = cameraAt({ x: x + dx, y: y + dy, z: 1500 }, { x, y, z: 300 }, { width: W, height: H, lens: 0.8 });
+    let match = newMatch();
+    for (const scene of [{ stack }, { stack, robots }, { stack: pinOn(stack), robots }]) {
+      const look = readField(film(makeMatch(1, { stacks: { [id]: scene.stack }, robots: scene.robots }), camera, W, H), camera);
+      for (let i = 0; i < 10; i++) match = addLook(match, look, i * 300);
+      const shown = `${match.goals[id].value}`, allowed = stack === YELLOW ? [`${YELLOW}`, `${scene.stack}`] : [`${scene.stack}`]; // a short one is often hidden completely
+      assert.ok(allowed.includes(shown), `${scene.stack} from ${dx}, ${dy}: ${shown}`);
+    }
+  }
 });
 
 test('a tall stack still counts when the wall hides the goal under it, but it has to be checked', () => {

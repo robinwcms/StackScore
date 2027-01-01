@@ -8,7 +8,7 @@ It runs in the browser, on the phone itself. Camera pictures never leave it, and
 
 1. Press **Start** and allow the camera. That is the only permission it needs.
 2. Stand on any side of the field, with at least three goals in the picture. Hold the phone any way you like, but keep the tops of the stacks in view.
-3. Move around until all nine goals and four toggles have been seen. What it counted is drawn next to each real stack, so you can compare them level by level.
+3. Move around until all nine goals and four toggles have been seen. What it counted is drawn next to each real stack, so you can compare them level by level. The see-through half of an empty cup on top is drawn too, but it's worth nothing.
 4. When something changes, point the phone at it again. The score follows.
 5. When time is up, show it the Midfield. It counts the robots parked there, or you tap **0**, **1** or **2** for each alliance yourself. The center goal's yellow pins follow right away.
 6. Press **Finish** before anyone picks up a robot, and check what the score sheet asks about.
@@ -18,6 +18,7 @@ To try it without a field, play a match video on a computer and point your phone
 - **It keeps its own copy of the field.** The copy starts at 0 to 0 and the score always comes from it. Whatever is out of view, blocked or unclear keeps its last value.
 - **Nothing is added up.** Seeing a goal or toggle again replaces its value, so new pins, removed pins and flipped toggles are all picked up.
 - **A change needs several looks that agree:** 4 for something new, 6 for robots in the Midfield and 8 for something that is gone, at up to 4 looks a second. When a whole stack seems to be gone, the app keeps it and asks, because it's usually a robot in the way.
+- **Pins behind a robot stay as they were.** When one parks in front of a goal and hides the lowest pins, the app keeps those and follows the rest. Pins only go on and come off at the top.
 - **Toggles count for the color that faces into the field.** They are triangles, so someone outside the wall sees another color. The app knows where the phone is and how the colors follow each other, and always gives the one that counts.
 - **It follows up to four robots,** two for each alliance, and draws them on the small field. Each one in the Midfield is worth 8 points, and the alliance with more of them there gets the center goal's yellow pins (SC5, SC6).
 - **Your corrections win.** Tap a part of the small field to fix a goal or toggle. It stays that way until you tap **Look again**. A number of robots you tapped stays until you tap it again.
@@ -28,6 +29,7 @@ Turn on **Practice or skills run** if black goals may start without their yellow
 ### What it can't do
 
 - See past robots, or count a stack whose top is outside the picture.
+- Always make out an empty cup on a far goal, because the background shows through it. That goal can stay a question mark until you get closer.
 - Work from a close-up of one goal. It needs about three to know where it is.
 - Read stacks from right above them. The top pin hides the rest, so it asks you to look from farther away.
 - Tell an empty red or blue goal from one that holds a single pin of its color when it looks down on it steeply. It then asks you to look from farther away.
@@ -44,7 +46,7 @@ Turn on **Practice or skills run** if black goals may start without their yellow
 | Get that place exact, and check that it's the right one, from the goals and the white tape on the floor | `js/core/place.js` |
 | Take the pale colors of a filmed screen or a very bright room back to normal | `js/core/colors.js` |
 | Follow each stack up from its goal, half a pin at a time, and match it against stacks that can really be built | `js/core/analyzer.js`, `js/core/stack.js`, `js/core/decoder.js` |
-| Tell the halves of pins and cups apart by their color and what's around them, with a small neural network (1,508 numbers) that was trained on match pictures | `js/core/strip.js`, `js/core/halves.js` |
+| Tell the halves of pins and cups apart by their color and what's around them, with a small neural network (1,925 numbers) that was trained on match pictures | `js/core/strip.js`, `js/core/halves.js` |
 | Leave out what only stands behind a stack, such as another goal or the cups along the walls | `js/core/behind.js` |
 | Read the toggles. From the sides it can see, it works out which color faces into the field | `js/core/toggles.js` |
 | Find the robots on the floor and follow them. People and screens in front of the field don't count, and license plates give the alliance | `js/core/robots.js` |
@@ -59,18 +61,18 @@ There is nothing to build and nothing to install. It's plain JavaScript, and [Pr
 
 | Test | Goals | Toggles |
 |---|---|---|
-| 13 pictures from 6 YouTube videos it had never seen | 85 of 98 right, 1 wrong, 12 left out | 40 of 44 right, 4 left out |
-| The same pictures filmed from a screen by a simulated phone, once upright and once sideways | 107 of 129 right, 3 wrong, 19 left out | 47 of 56 right, 9 left out |
-| 124 pictures from 79 videos that were used to build it | 776 of 917 right, 14 wrong, 127 left out | 261 of 276 right, 15 left out |
-| The same pictures filmed from a screen, once upright and once sideways | 1,231 of 1,533 right, 18 wrong, 284 left out | 375 of 473 right, 3 wrong, 95 left out |
-| A simulated phone turning across 12 of those for 15 seconds, once upright and once sideways | 193 of 202 right, 1 wrong, 8 left out | 95 of 96 right, 1 left out |
+| 13 pictures from 6 YouTube videos it had never seen | 87 of 98 right, 1 wrong, 10 left out | 40 of 44 right, 4 left out |
+| The same pictures filmed from a screen by a simulated phone, once upright and once sideways | 111 of 129 right, 3 wrong, 15 left out | 47 of 56 right, 9 left out |
+| 124 pictures from 79 videos that were used to build it | 782 of 919 right, 14 wrong, 123 left out | 261 of 276 right, 15 left out |
+| The same pictures filmed from a screen, once upright and once sideways | 1,243 of 1,544 right, 19 wrong, 282 left out | 375 of 473 right, 3 wrong, 95 left out |
+| A simulated phone turning across 12 of those for 15 seconds, once upright and once sideways | 194 of 202 right, 8 left out | 95 of 96 right, 1 left out |
 | 12 simulated walks around a drawn field, with robots driving, and pins and toggles changing halfway | 104 of 108 right, 4 wrong | 48 of 48 right |
-| 192 drawn views from all around the field, at the height of a person | 1,678 of 1,728 right, 15 wrong, 35 left out | 740 of 768 right, 28 left out |
+| 192 drawn views from all around the field, at the height of a person | 1,679 of 1,728 right, 10 wrong, 39 left out | 740 of 768 right, 28 left out |
 
 A goal counts as right when its red, blue and yellow counts are all right. Left out is the safe kind of miss: the app says it can't read it yet and asks for another look.
 
 - **The first two rows are the ones to go by.** Those videos were kept aside, and nothing was trained on them. One more picture from them isn't counted, because it led to a fix. Each of the 124 others was read without what the app had learned from its own video. Their toggles are only counted on 78 of them.
-- **Tall stacks are harder.** The pictures show 192 stacks of three pins or more. It read 176 of them right and 4 wrong, and left 12 out. On the simulated screen it read 277 of 307 right and 12 wrong. Something right behind a stack can still fool it, and so can a screen seen at a slant.
+- **Tall stacks are harder.** The pictures show 192 stacks of three pins or more. It read 177 of them right and 4 wrong, and left 11 out. On the simulated screen it read 275 of 307 right and 12 wrong. Something right behind a stack can still fool it, and so can a screen seen at a slant.
 - **A screen is harder than a field.** It found the field in 16 of 26 filmed pictures in the second row and in 202 of 248 in the fourth, and only those are counted. Hold the phone sideways and straight in front of the screen.
 - **Any side, any way to hold it.** It found the field in 159 YouTube pictures, always in the right place. It missed 13 others that show most of one, often because people, a countdown or an ad covered a part of it. Most of those cameras stood at the two sides without drivers, the others behind the drivers, at the corners and above the field, from half a meter to 4.6 meters high. Turned to other angles, some upside down, all 43 pictures it was tried on were still found after 36 looks at most, about 9 seconds.
 - **Any light, within reason.** Bright rooms and dim fields work. Strongly colored light doesn't always.

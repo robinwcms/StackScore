@@ -28,7 +28,7 @@ function readFloor(image, camera, reader, goals) {
   for (let c = 0; c < N * N; c++) {
     if (SKIP[c]) continue;
     const [x, y] = middleOf(c), dx = x - eye.x, dy = y - eye.y, away = dx * dx + dy * dy;
-    if (behindWall(eye.x, dx, eye.y, dy, eye.z) || behindWall(eye.y, dy, eye.x, dx, eye.z)) continue;
+    if (isWalled(eye, dx, dy, 0)) continue;
     if (stacks.some((s) => { const t = (s.x * dx + s.y * dy) / away; return t > 0 && t < 1 && eye.z * (1 - t) < s.top && (s.x * dy - s.y * dx) ** 2 < 85 * 85 * away; })) continue;
     const p = camera.project(vec(x, y, 0));
     if (!p || p.x < r + 1 || p.y < r + 1 || p.x > w - r - 2 || p.y > h - r - 2) continue;
@@ -49,10 +49,12 @@ function readFloor(image, camera, reader, goals) {
   return { busy, tint };
 }
 
-/** Whether the wall on the phone's side hides this part of the floor, or the toggle on it. The walls are about 305 mm high, and the toggles 353 mm. */
-function behindWall(eye, toward, beside, aside, high) {
-  const there = (Math.abs(eye) - 1785) / Math.abs(toward); // how far along the line of sight the wall is, from 0 at the phone to 1 at the floor
-  return there > 0 && high * (1 - there) < (Math.abs(beside + aside * there) < 350 ? 370 : 315);
+/** Whether the wall on the phone's side hides the place that is dx and dy away and this high, or the toggle on it. */
+export const isWalled = (eye, dx, dy, z) => behindWall(eye.x, dx, eye.y, dy, eye.z, z) || behindWall(eye.y, dy, eye.x, dx, eye.z, z);
+/** The walls are about 305 mm high, and the toggles 353 mm. */
+function behindWall(eye, toward, beside, aside, high, low) {
+  const there = (Math.abs(eye) - 1785) / Math.abs(toward); // how far along the line of sight the wall is, from 0 at the phone to 1 at the place
+  return there > 0 && high + (low - high) * there < (Math.abs(beside + aside * there) < 350 ? 370 : 315);
 }
 
 // The white tape: [from x, y, to x, y, half the space between its two strips]. It's looked for every 6 mm, up to 90 mm beside where it should be.

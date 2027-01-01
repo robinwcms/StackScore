@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { GOALS, GOAL_IDS, QUADRANTS, goalsIn, goalsLeftToRight, outward } from '../js/core/field.js';
 import { newMatch, stateOf } from '../js/core/match.js';
-import { adding, canAddColor, countHalves, removing, score, stackProblem } from '../js/core/scoring.js';
+import { adding, canAddColor, countHalves, endsOpen, removing, score, stackProblem } from '../js/core/scoring.js';
 
 // The stack drawn next to rule SC5 in Game Manual v2.2, bottom to top.
 const manualStack = ['hidden', 'yellow', 'red', 'hidden', 'hidden', 'yellow', 'yellow', 'hidden', 'blue', 'hidden', 'red', 'hidden', 'red'];
@@ -63,6 +63,12 @@ test('the + and − buttons always leave a stack that can really exist', () => {
       assert.equal(stackProblem(stack), null, stack.join());
     }
   }
+});
+
+test('a pin added to a stack with an empty cup on top goes into that cup', () => {
+  // The cup stands with its dark half down, so its clear one is up. The other way around, nothing can be seen in it.
+  assert.deepEqual([[], ['hidden'], ['yellow', 'hidden'], ['yellow', 'hidden', 'red', 'hidden'], ['hidden', 'red', 'hidden']].map(endsOpen), [false, true, false, false, true]);
+  assert.deepEqual(adding('blue', ['hidden', 'red', 'hidden']), ['hidden', 'red', 'hidden', 'blue']);
 });
 
 test('removing the top pin keeps the rest as photographed', () => {

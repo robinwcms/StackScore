@@ -3,18 +3,18 @@ import { BLUE, DARK, OUTSIDE, PALE, RED, YELLOW } from './colors.js';
 import { NET } from './halves.js';
 
 export const COLUMNS = 93, MIDDLE = COLUMNS >> 1, CELL = 5; // mm
-/** Where judge() has the numbers of each kind of half. */
-export const KINDS = { red: 0, blue: 1, yellow: 2, hidden: 3 };
+/** Where judge() has the numbers of each kind of half. The last one is the clear half of a cup with nothing in it. */
+export const KINDS = { red: 0, blue: 1, yellow: 2, hidden: 3, clear: 4 }, ALL = 5;
 const ROWS = 400, CELLS = ROWS * COLUMNS, NAMES = ['red', 'blue', 'yellow', 'dark'];
 // What is added up over the strip: cells of each tint, cells in the picture, and their color.
 const PARTS = 8, SEEN = 4, R = 5, G = 6, B = 7, WIDE = (COLUMNS + 1) * PARTS;
 // There is only one strip at a time, so they all use the same arrays. What was worked out for this strip has the number `turn`, or
 // `round` when it also depends on what stands behind. Minus that means that it's not in the picture.
-const sums = new Float64Array((ROWS + 1) * WIDE), line = new Float64Array(PARTS), known = new Float32Array(CELLS * 4), judged = new Int32Array(CELLS);
+const sums = new Float64Array((ROWS + 1) * WIDE), line = new Float64Array(PARTS), known = new Float32Array(CELLS * ALL), judged = new Int32Array(CELLS);
 const wide = { half: 3, colors: new Float32Array(CELLS * 3), done: new Int32Array(CELLS) }, narrow = { half: 1, colors: new Float32Array(CELLS * 3), done: new Int32Array(CELLS) };
 let turn = 0, round = 0;
 /** For each cell, what Strip.judge() says about it. */
-export const odds = new Float32Array(CELLS * 4);
+export const odds = new Float32Array(CELLS * ALL);
 
 export class Strip {
   /** Rows go from low to high, `rows` of them. cell(row, column, color): the tint there, after writing its color to the last argument. */
@@ -64,14 +64,14 @@ export class Strip {
   }
 
   /**
-   * How likely the ten rows from this one up are the middle of half a pin or cup that is red, blue, yellow or dark, compared to nothing being there.
+   * How likely the ten rows from this one up are the middle of half a pin or cup that is red, blue, yellow, dark or clear, compared to nothing being there.
    * It looks at their color, next to the halves above and below and to what's beside all three. That also works when a phone films a
-   * screen, where all colors are pale. Returns where `odds` has the logarithms of the four, or -1 outside the picture.
+   * screen, where all colors are pale. Returns where `odds` has the logarithms of all five, or -1 outside the picture.
    */
   judge(row, col) {
     if (row < 0 || row >= this.rows || col < 0 || col >= COLUMNS) return -1;
     const at = row * COLUMNS + col;
-    if (judged[at] === round) return at * 4;
+    if (judged[at] === round) return at * ALL;
     if (judged[at] === -round) return -1;
     const here = this.color(wide, row, col);
     if (here < 0) { judged[at] = -round; return -1; }
@@ -87,19 +87,19 @@ export class Strip {
     const { first, second } = NET;
     for (let h = 0, i = 0; h < hidden.length; h++) { let sum = first[i++]; for (let j = 0; j < signs.length; j++) sum += first[i++] * signs[j]; hidden[h] = sum / (1 + Math.abs(sum)); }
     let behind = 0, alike = 0; // how sure it is that something known stands behind here, and how much this looks like it
-    for (let k = 0, i = 0; k < 4; k++) {
+    for (let k = 0, i = 0; k < ALL; k++) {
       let sum = second[i++];
       for (let h = 0; h < hidden.length; h++) sum += second[i++] * hidden[h];
-      odds[at * 4 + k] = sum;
-      if (this.explained) { const share = known[at * 4 + k]; behind += share; alike += share * Math.exp(sum); }
+      odds[at * ALL + k] = sum;
+      if (this.explained) { const share = known[at * ALL + k]; behind += share; alike += share * Math.exp(sum); }
     }
     if (behind) {
       // Then that explains it, and it says less about what stands here, whatever color it is.
       const less = Math.log(1 + (alike - behind) * Math.min(1, 0.95 / behind));
-      for (let k = 0; k < 4; k++) odds[at * 4 + k] -= less;
+      for (let k = 0; k < ALL; k++) odds[at * ALL + k] -= less;
     }
     judged[at] = round;
-    return at * 4;
+    return at * ALL;
   }
 
   /** Something known stands behind, and it explains what these places look like just as well as a pin or cup here does. parts: { half, u, z, tall } in mm, from the middle of the strip and from `low` mm up, see behind.js. */
@@ -109,7 +109,7 @@ export class Strip {
       const row = (z + low) / CELL - 5, col = u / CELL + MIDDLE, up = (20 + 0.3 * tall) / CELL, out = 9;
       for (let r = Math.max(0, Math.ceil(row - 2 * up)); r < this.rows && r <= row + 2 * up; r++) {
         for (let c = Math.max(0, Math.ceil(col - 2 * out)); c < COLUMNS && c <= col + 2 * out; c++) {
-          const i = (r * COLUMNS + c) * 4 + KINDS[half];
+          const i = (r * COLUMNS + c) * ALL + KINDS[half];
           known[i] = Math.max(known[i], 0.95 * Math.exp(-(((c - col) / out) ** 4) - ((r - row) / up) ** 4));
         }
       }
@@ -138,5 +138,5 @@ export class Strip {
 const inside = (v, most) => (v < 0 ? 0 : v > most ? most : v);
 /** What judge() compares with what's beside it: how many rows up, and how many columns to both sides. */
 const BESIDE = [[0, 9], [0, 6], [0, 13], [16, 9], [-16, 9], [16, 13], [-16, 13]];
-const signs = new Float64Array(NET.first.length / (NET.second.length / 4 - 1) - 1);
-const hidden = new Float64Array(NET.second.length / 4 - 1), [center, beside, some] = Array.from({ length: 3 }, () => new Float64Array(PARTS));
+const signs = new Float64Array(NET.first.length / (NET.second.length / ALL - 1) - 1);
+const hidden = new Float64Array(NET.second.length / ALL - 1), [center, beside, some] = Array.from({ length: 3 }, () => new Float64Array(PARTS));

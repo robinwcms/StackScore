@@ -132,7 +132,7 @@ footer { display: flex; flex-direction: column; gap: 6px; }
 .station { stroke-width: 3; } .station.red { stroke: var(--red); } .station.blue { stroke: var(--blue); }
 .toggle { stroke: var(--goal); stroke-width: 1.5; } .toggle.red { fill: var(--red); } .toggle.blue { fill: var(--blue); } .toggle.yellow { fill: var(--yellow); }
 .goal { fill: var(--goal); stroke: rgb(255 255 255 / .7); } .goal.red { fill: var(--red); } .goal.blue { fill: var(--blue); }
-.pin { transition: fill .2s; } .pin.red { fill: var(--red); } .pin.blue { fill: var(--blue); } .pin.yellow { fill: var(--yellow); } .pin.hidden { fill: var(--cup); }
+.pin { transition: fill .2s; } .pin.red { fill: var(--red); } .pin.blue { fill: var(--blue); } .pin.yellow { fill: var(--yellow); } .pin.hidden { fill: var(--cup); } .pin.clear { fill: rgb(255 255 255 / .4); } .glyph .clear { stroke: var(--cup); }
 .drawing .pin { stroke: rgb(0 0 0 / .8); stroke-width: .8; }
 .robot { fill: #777; stroke: #fff; stroke-width: 1.5; } .robot.red { fill: var(--red); } .robot.blue { fill: var(--blue); }
 .map text { fill: #fff; font-weight: 700; } .map-name { font-size: 12px; text-anchor: middle; } .map-count { font-size: 11px; }
