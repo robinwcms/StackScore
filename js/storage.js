@@ -28,8 +28,12 @@ export function loadMatch() {
   }
 }
 
-/** Matches from before the camera followed robots only say whether both alliances' robots were entered. */
-const upgraded = (match) => (typeof match.robotsEntered === 'object' ? match : { ...newMatch(), ...match, robotsEntered: { red: !!match.robotsEntered, blue: !!match.robotsEntered } });
+/** Matches that an older version saved don't have everything a match has now. The oldest ones only say whether both alliances' robots were entered. */
+function upgraded(match) {
+  const fresh = newMatch(), { robotsEntered: entered } = match;
+  const filled = (spots) => Object.fromEntries(Object.entries(fresh[spots]).map(([id, blank]) => [id, { ...blank, ...match[spots][id] }]));
+  return { ...fresh, ...match, goals: filled('goals'), toggles: filled('toggles'), robotsEntered: typeof entered === 'object' ? entered : { red: !!entered, blue: !!entered } };
+}
 
 /** Older versions of the app kept photos and corner positions. Nothing uses them any more, so free the space. */
 export function removeOldPhotos() {

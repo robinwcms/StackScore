@@ -92,6 +92,16 @@ test('a match from before the camera counted robots still opens, with what was e
   }
 });
 
+test('a match that an older version saved gets what was added since, so an empty one still counts as new', () => {
+  for (const [match, open] of [[newMatch(), false], [partly(), true]]) {
+    forget();
+    const goals = Object.fromEntries(Object.entries(match.goals).map(([id, { blind, ...old }]) => [id, old]));
+    stored.set('stackscore.live-match', JSON.stringify({ version: 1, match: { ...match, goals }, practice: false, screen: 'start', at: Date.now() }));
+    model.start();
+    assert.deepEqual([model.match, model.hasMatch], [match, open]);
+  }
+});
+
 test('the first start clears away the photos an older version kept', () => {
   const dropped = [];
   define('indexedDB', { deleteDatabase: (name) => { dropped.push(name); return {}; } });
